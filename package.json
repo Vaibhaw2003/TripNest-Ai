@@ -22,5 +22,8 @@
     "openstreetmap"
   ],
   "author": "TripNest AI Team",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.1.2"
+  }
 }
