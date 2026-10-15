@@ -1,0 +1,26 @@
+{
+  "name": "tripnest-ai",
+  "version": "1.0.0",
+  "description": "TripNest AI — Your Personal Travel Guide with AI, Interactive Maps, and Smart Itineraries",
+  "private": true,
+  "scripts": {
+    "start:server": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client run test",
+    "test": "npm run test:server && npm run test:client",
+    "build:client": "npm --prefix client run build"
+  },
+  "keywords": [
+    "travel-planner",
+    "tripnest-ai",
+    "react",
+    "express",
+    "mongodb",
+    "leaflet",
+    "openstreetmap"
+  ],
+  "author": "TripNest AI Team",
+  "license": "MIT"
+}

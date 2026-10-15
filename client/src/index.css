@@ -1,0 +1,28 @@
+@import 'tailwindcss';
+
+:root {
+  --color-primary: #1e3a5f;
+  --color-primary-light: #2d5f8a;
+  --color-secondary: #0ea5e9;
+  --color-accent: #14b8a6;
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-text: #1e293b;
+  --color-text-light: #64748b;
+  --color-border: #e2e8f0;
+  --color-error: #ef4444;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+  border-radius: 0.75rem;
+}
