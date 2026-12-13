@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation as useRouterLocation, Link } from 'react-router-dom';
 import {
   MapContainer,
   TileLayer,
@@ -122,6 +122,8 @@ const FALLBACK_PLACES = {
 export default function PlaceDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const routerLocation = useRouterLocation();
+  const statePlace = routerLocation.state?.placeData || null;
 
   const [place, setPlace] = useState(null);
   const [nearby, setNearby] = useState([]);
@@ -149,41 +151,21 @@ export default function PlaceDetails() {
       setLoading(true);
       setError(null);
       try {
-        let data = null;
-        try {
-          const res = await getPlaceById(id);
-          data = res?.data?.place || res?.place || res?.data || res;
-        } catch (apiErr) {
-          // If backend has no record, check local fallback
-          data = FALLBACK_PLACES[id];
+        let data = statePlace;
+        if (!data) {
+          try {
+            const res = await getPlaceById(id);
+            data = res?.data?.place || res?.place || res?.data || res;
+          } catch (apiErr) {
+            data = FALLBACK_PLACES[id];
+          }
         }
 
         if (!data) {
-          // Provide a generic fallback structure so user never gets broken page
-          data = {
-            _id: id,
-            name: 'Royal Heritage Destination',
-            category: 'Attractions',
-            city: 'Rajasthan, India',
-            address: 'Historic Heritage Quarter, City Center, India',
-            lat: 26.9124,
-            lng: 75.7873,
-            rating: null, // Test unverified rating requirement
-            hasVerifiedRating: false,
-            price: 500,
-            website: 'https://incredibleindia.org',
-            bookingUrl: 'https://incredibleindia.org',
-            description:
-              'A magnificent testament to timeless Indian architecture, surrounded by lively artisan bazaars and culturally rich surroundings. Experience exquisite stone carvings, storied historical courtyards, and warm local hospitality.',
-            amenities: [
-              { label: 'Guided Sightseeing Tours', icon: Compass },
-              { label: 'Visitor Information Desk', icon: ShieldCheck },
-              { label: 'Photography Friendly', icon: Sparkles },
-              { label: 'Secure Luggage Lockers', icon: Check },
-            ],
-            operatingHours: '9:00 AM – 6:00 PM',
-            bestTimeToVisit: 'October to March',
-          };
+          if (isMounted) {
+            setError('Place not found or details are no longer available.');
+          }
+          return;
         }
 
         if (isMounted) {
@@ -245,10 +227,13 @@ export default function PlaceDetails() {
     try {
       if (newState) {
         await savePlaces({
-          placeId: place._id || id,
+          provider: place.demoData ? 'demo' : 'osm',
+          providerPlaceId: String(place._id || place.id || id),
           name: place.name,
-          category: place.category,
-          price: place.price,
+          category: place.category || 'attraction',
+          address: place.address || place.city || '',
+          ...(place.lat && place.lng ? { coordinates: { lat: Number(place.lat), lng: Number(place.lng) } } : {}),
+          imageUrl: place.imageUrl || '',
         });
       } else {
         await deleteSavedPlace(place._id || id);

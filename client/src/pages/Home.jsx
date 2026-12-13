@@ -19,12 +19,14 @@ import {
   Bot,
   X,
   Loader2,
-  Check
+  Check,
+  Landmark,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import { useLocation as useUserLocation } from '../context/LocationContext';
-import { getNearbyPlaces } from '../services/api';
-import { formatDistance, formatCurrency } from '../utils/formatters';
-import { getPlaceImageUrl } from '../services/imageService';
+import { getNearbyDestinations } from '../services/api';
+import { formatDistance } from '../utils/formatters';
 import PopularDestinations from '../components/PopularDestinations';
 
 const HOW_IT_WORKS = [
@@ -113,112 +115,37 @@ export default function Home() {
     }
   };
 
-  // Nearby Places State
+  // Nearby Places State (live Geoapify destinations)
   const [nearbyPlaces, setNearbyPlaces] = useState([]);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState(null);
 
-  // Fetch nearby places if location available
+  const loadNearbyAttractions = async (lat, lng, refresh = false) => {
+    setNearbyLoading(true);
+    setNearbyError(null);
+    try {
+      const res = await getNearbyDestinations({
+        lat,
+        lon: lng,
+        radius: 50000,
+        limit: 4,
+        refresh,
+      });
+      const list = res?.data?.destinations || res?.destinations || [];
+      setNearbyPlaces(Array.isArray(list) ? list : []);
+    } catch (err) {
+      console.error('Failed to load nearby places:', err);
+      setNearbyPlaces([]);
+      setNearbyError(err?.response?.data?.message || 'Unable to load nearby attractions right now.');
+    } finally {
+      setNearbyLoading(false);
+    }
+  };
+
+  // Fetch nearby attractions whenever location becomes available
   useEffect(() => {
     if (currentLocation?.lat && currentLocation?.lng) {
-      const fetchNearby = async () => {
-        setNearbyLoading(true);
-        setNearbyError(null);
-        try {
-          const res = await getNearbyPlaces({
-            lat: currentLocation.lat,
-            lng: currentLocation.lng,
-            radius: 20000,
-          });
-          const raw = res?.data?.places || res?.places || (Array.isArray(res?.data) ? res.data : []) || (Array.isArray(res) ? res : []);
-          const placesList = Array.isArray(raw) ? raw : [];
-          if (placesList.length > 0) {
-            setNearbyPlaces(placesList.slice(0, 4));
-          } else {
-            setNearbyPlaces([
-              {
-                _id: 'sample-nearby-1',
-                name: 'City Heritage Walking Trail',
-                category: 'Attractions',
-                distance: 1.8,
-                rating: 4.7,
-                price: 300,
-                description: 'Explore iconic historic landmarks and hidden architectural gems with local guides.',
-              },
-              {
-                _id: 'sample-nearby-2',
-                name: 'The Royal Courtyard Hotel & Bistro',
-                category: 'Hotels',
-                distance: 3.2,
-                rating: 4.8,
-                price: 3200,
-                description: 'Comfortable boutique stay with artisanal morning breakfast and rooftop pool.',
-              },
-              {
-                _id: 'sample-nearby-3',
-                name: 'Spice Valley Traditional Diner',
-                category: 'Restaurants',
-                distance: 2.1,
-                rating: 4.6,
-                price: 650,
-                description: 'Authentic regional delicacies crafted with stone-ground spices and organic ingredients.',
-              },
-              {
-                _id: 'sample-nearby-4',
-                name: 'Serene Sunset Point & Garden',
-                category: 'Activities',
-                distance: 4.5,
-                rating: 4.9,
-                price: 0,
-                description: 'Breathtaking panoramic viewpoints over the valley surrounded by flowering parks.',
-              },
-            ]);
-          }
-        } catch (err) {
-          console.error('Failed to load nearby places:', err);
-          setNearbyPlaces([
-            {
-              _id: 'sample-nearby-1',
-              name: 'City Heritage Walking Trail',
-              category: 'Attractions',
-              distance: 1.8,
-              rating: 4.7,
-              price: 300,
-              description: 'Explore iconic historic landmarks and hidden architectural gems with local guides.',
-            },
-            {
-              _id: 'sample-nearby-2',
-              name: 'The Royal Courtyard Hotel & Bistro',
-              category: 'Hotels',
-              distance: 3.2,
-              rating: 4.8,
-              price: 3200,
-              description: 'Comfortable boutique stay with artisanal morning breakfast and rooftop pool.',
-            },
-            {
-              _id: 'sample-nearby-3',
-              name: 'Spice Valley Traditional Diner',
-              category: 'Restaurants',
-              distance: 2.1,
-              rating: 4.6,
-              price: 650,
-              description: 'Authentic regional delicacies crafted with stone-ground spices and organic ingredients.',
-            },
-            {
-              _id: 'sample-nearby-4',
-              name: 'Serene Sunset Point & Garden',
-              category: 'Activities',
-              distance: 4.5,
-              rating: 4.9,
-              price: 0,
-              description: 'Breathtaking panoramic viewpoints over the valley surrounded by flowering parks.',
-            },
-          ]);
-        } finally {
-          setNearbyLoading(false);
-        }
-      };
-      fetchNearby();
+      loadNearbyAttractions(currentLocation.lat, currentLocation.lng);
     }
   }, [currentLocation]);
 
@@ -569,10 +496,12 @@ export default function Home() {
             </div>
             {currentLocation && (
               <button
-                onClick={requestLocation}
-                className="mt-3 md:mt-0 text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1"
+                type="button"
+                onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true)}
+                className="mt-3 md:mt-0 text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
               >
-                <span>Refresh location</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${nearbyLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh nearby</span>
               </button>
             )}
           </div>
@@ -585,13 +514,13 @@ export default function Home() {
               </div>
               <h3 className="text-lg font-bold text-slate-800">Discover What's Near You</h3>
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Allow location permissions to uncover authentic restaurants, scenic lookouts, and boutique stays around your current position.
+                Allow location permissions to uncover authentic attractions, viewpoints, parks, and natural highlights around your current position.
               </p>
               <button
                 type="button"
                 onClick={requestLocation}
                 disabled={locationLoading}
-                className="mt-6 inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-semibold text-sm shadow-md transition active:scale-95 disabled:opacity-60"
+                className="mt-6 inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-semibold text-sm shadow-md transition active:scale-95 disabled:opacity-60 cursor-pointer"
               >
                 <Navigation className={`w-4 h-4 ${locationLoading ? 'animate-spin' : ''}`} />
                 <span>{locationLoading ? 'Acquiring GPS...' : 'Enable Location'}</span>
@@ -610,62 +539,93 @@ export default function Home() {
                 </div>
               ))}
             </div>
+          ) : nearbyError ? (
+            <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center max-w-xl mx-auto shadow-sm space-y-3">
+              <AlertCircle className="w-7 h-7 text-rose-500 mx-auto" />
+              <p className="text-sm text-slate-700">{nearbyError}</p>
+              <button
+                type="button"
+                onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0ea5e9] text-white text-xs font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
           ) : nearbyPlaces.length > 0 ? (
-            /* Nearby Cards */
+            /* Live Nearby Cards */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {nearbyPlaces.map((place) => (
-                <Link
-                  key={place._id || place.id}
-                  to={`/places/${place._id || place.id}`}
-                  className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-200 border border-slate-100 flex flex-col group"
-                >
-                  <div className="h-44 w-full bg-slate-900 relative overflow-hidden">
-                    <img
-                      src={place.imageUrl || getPlaceImageUrl(place, place.category)}
-                      alt={place.name}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30 pointer-events-none" />
-
-                    <div className="absolute inset-0 p-4 flex flex-col justify-between pointer-events-none">
-                      <span className="self-start px-2 py-0.5 rounded-md bg-black/40 backdrop-blur-md text-white text-[11px] font-semibold border border-white/20">
-                        {place.category || 'Spot'}
-                      </span>
-                      <div className="text-white">
-                        <div className="flex items-center gap-1 text-amber-300 text-xs font-bold bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-md self-start inline-flex border border-white/10">
-                          <Star className="w-3.5 h-3.5 fill-amber-300" />
-                          <span>{place.rating || '4.5'}</span>
+              {nearbyPlaces.map((place) => {
+                const exploreUrl = `/explore?destination=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`;
+                const distKm = place.distanceKm ?? place.distance;
+                const placeLoc = [place.city, place.state].filter(Boolean).join(', ');
+                return (
+                  <Link
+                    key={place.id || place._id || place.name}
+                    to={exploreUrl}
+                    className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-200 border border-slate-100 flex flex-col group"
+                  >
+                    <div className="h-44 w-full bg-gradient-to-br from-[#1e3a5f] via-[#0284c7] to-[#0ea5e9] relative overflow-hidden">
+                      {place.imageUrl ? (
+                        <img
+                          src={place.imageUrl}
+                          alt={place.name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-white/80">
+                          <Landmark className="w-8 h-8" />
                         </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30 pointer-events-none" />
+
+                      <div className="absolute inset-0 p-4 flex flex-col justify-between pointer-events-none">
+                        <span className="self-start px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-md text-white text-[11px] font-semibold border border-white/20">
+                          {place.category || 'Attraction'}
+                        </span>
+                        {typeof place.rating === 'number' && place.rating > 0 && (
+                          <div className="text-white">
+                            <div className="flex items-center gap-1 text-amber-300 text-xs font-bold bg-black/45 backdrop-blur-md px-2 py-0.5 rounded-md self-start inline-flex border border-white/10">
+                              <Star className="w-3.5 h-3.5 fill-amber-300" />
+                              <span>{place.rating.toFixed(1)}</span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col justify-between">
-                    <div>
-                      <h4 className="font-bold text-slate-800 text-base group-hover:text-[#0ea5e9] transition line-clamp-1">
-                        {place.name}
-                      </h4>
-                      <p className="mt-1 text-xs text-slate-500 flex items-center gap-1">
-                        <Navigation className="w-3 h-3 text-teal-600" />
-                        <span>{formatDistance(place.distance || 2.5)}</span>
-                      </p>
-                      <p className="mt-2 text-xs text-slate-600 line-clamp-2">
-                        {place.description}
-                      </p>
+                    <div className="p-4 flex-1 flex flex-col justify-between">
+                      <div>
+                        <h4 className="font-bold text-slate-800 text-base group-hover:text-[#0ea5e9] transition line-clamp-1">
+                          {place.name}
+                        </h4>
+                        {placeLoc && (
+                          <p className="mt-0.5 text-[11px] text-slate-400 truncate">{placeLoc}</p>
+                        )}
+                        {typeof distKm === 'number' && Number.isFinite(distKm) && (
+                          <p className="mt-1 text-xs text-teal-600 font-semibold flex items-center gap-1">
+                            <Navigation className="w-3 h-3 text-teal-600" />
+                            <span>{formatDistance(distKm)}</span>
+                          </p>
+                        )}
+                        <p className="mt-2 text-xs text-slate-600 line-clamp-2">
+                          {place.description}
+                        </p>
+                      </div>
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
+                        <span className="text-[#0ea5e9] group-hover:underline">Explore Attractions &rarr;</span>
+                      </div>
                     </div>
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
-                      <span className="text-slate-700">
-                        {place.price ? formatCurrency(place.price) : 'Free / Open'}
-                      </span>
-                      <span className="text-[#0ea5e9] group-hover:underline">View Details &rarr;</span>
-                    </div>
-                  </div>
-                </Link>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           ) : (
             <div className="text-center py-10 bg-white rounded-2xl border border-slate-200">
-              <p className="text-slate-500 text-sm">No nearby places found within 20km. Try searching on Explore.</p>
+              <p className="text-slate-500 text-sm">No nearby attractions found within 50 km. Try searching on Explore.</p>
               <Link to="/explore" className="mt-3 inline-block text-xs font-bold text-[#0ea5e9]">
                 Open Explore Map &rarr;
               </Link>

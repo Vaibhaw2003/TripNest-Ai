@@ -22,7 +22,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getTrips, deleteTrip, getSavedPlaces, deleteSavedPlace } from '../services/api';
+import { getTrips, updateTrip, deleteTrip, getSavedPlaces, deleteSavedPlace } from '../services/api';
 import { formatCurrency, formatDate } from '../utils/formatters';
 
 const SAMPLE_TRIPS = [
@@ -125,12 +125,15 @@ export default function MyTrips() {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState('trips'); // 'trips' or 'saved'
-  const [trips, setTrips] = useState(SAMPLE_TRIPS);
-  const [savedPlacesList, setSavedPlacesList] = useState(SAMPLE_SAVED_PLACES);
+  const [trips, setTrips] = useState([]);
+  const [savedPlacesList, setSavedPlacesList] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
 
-  // Selected trip for full itinerary modal
+  // Selected trip for full itinerary modal & edit modal
   const [inspectTrip, setInspectTrip] = useState(null);
+  const [editingTrip, setEditingTrip] = useState(null);
+  const [editForm, setEditForm] = useState({ title: '', budget: '', status: 'planned', notes: '' });
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Fetch real user trips and saved places if authenticated
   useEffect(() => {
@@ -145,12 +148,12 @@ export default function MyTrips() {
 
           if (tripsRes.status === 'fulfilled') {
             const list = tripsRes.value?.data?.trips || tripsRes.value?.trips || (Array.isArray(tripsRes.value?.data) ? tripsRes.value.data : []) || (Array.isArray(tripsRes.value) ? tripsRes.value : []);
-            if (Array.isArray(list) && list.length > 0) setTrips(list);
+            setTrips(Array.isArray(list) ? list : []);
           }
 
           if (savedRes.status === 'fulfilled') {
             const savedList = savedRes.value?.data?.savedPlaces || savedRes.value?.savedPlaces || (Array.isArray(savedRes.value?.data) ? savedRes.value.data : []) || (Array.isArray(savedRes.value) ? savedRes.value : []);
-            if (Array.isArray(savedList) && savedList.length > 0) setSavedPlacesList(savedList);
+            setSavedPlacesList(Array.isArray(savedList) ? savedList : []);
           }
         } catch (err) {
           console.error('Error loading my trips:', err);
@@ -160,8 +163,48 @@ export default function MyTrips() {
       };
 
       loadUserData();
+    } else {
+      setTrips([]);
+      setSavedPlacesList([]);
     }
   }, [isAuthenticated]);
+
+  const openEditModal = (trip, e) => {
+    e.stopPropagation();
+    setEditingTrip(trip);
+    setEditForm({
+      title: trip.title || `Trip to ${trip.destination}`,
+      budget: trip.budget || '',
+      status: trip.status || 'planned',
+      notes: trip.notes || '',
+    });
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingTrip) return;
+    const tripId = editingTrip._id || editingTrip.id;
+    setSavingEdit(true);
+    try {
+      const payload = {
+        title: editForm.title.trim(),
+        budget: editForm.budget ? Number(editForm.budget) : undefined,
+        status: editForm.status,
+        notes: editForm.notes,
+      };
+      const res = await updateTrip(tripId, payload);
+      const updatedTrip = res?.data?.trip || { ...editingTrip, ...payload };
+      setTrips((prev) => prev.map((t) => ((t._id || t.id) === tripId ? updatedTrip : t)));
+      if (inspectTrip && (inspectTrip._id || inspectTrip.id) === tripId) {
+        setInspectTrip(updatedTrip);
+      }
+      setEditingTrip(null);
+    } catch (err) {
+      console.error('Failed to update trip:', err);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   // Handle Delete Trip
   const handleDeleteTrip = async (id, e) => {
@@ -292,7 +335,11 @@ export default function MyTrips() {
         {/* Tab 1: Trips Grid */}
         {activeTab === 'trips' && (
           <div>
-            {trips.length === 0 ? (
+            {loadingData ? (
+              <div className="py-12 text-center">
+                <div className="w-8 h-8 border-4 border-[#0ea5e9] border-t-transparent rounded-full animate-spin mx-auto" />
+              </div>
+            ) : trips.length === 0 ? (
               <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center max-w-lg mx-auto shadow-sm my-8 space-y-4">
                 <div className="w-16 h-16 rounded-2xl bg-sky-50 text-[#0ea5e9] flex items-center justify-center mx-auto">
                   <Compass className="w-8 h-8" />
@@ -334,7 +381,7 @@ export default function MyTrips() {
                             {trip.status || 'Upcoming'}
                           </span>
                           <span className="text-xs font-semibold bg-white/20 backdrop-blur-md px-2 py-0.5 rounded-md">
-                            {trip.daysCount || 3} Days
+                            {trip.itinerary?.length || trip.daysCount || 1} Days
                           </span>
                         </div>
                         <div className="z-10">
@@ -384,12 +431,9 @@ export default function MyTrips() {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate('/trip-planner');
-                              }}
+                              onClick={(e) => openEditModal(trip, e)}
                               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition"
-                              title="Edit in Planner"
+                              title="Edit Trip"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -463,11 +507,12 @@ export default function MyTrips() {
                       </div>
 
                       <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
-                        <span className="text-slate-700">
-                          {place.price ? formatCurrency(place.price) : 'Free Admission'}
+                        <span className="text-slate-500 truncate max-w-[160px]">
+                          {place.address || place.category || 'Saved Spot'}
                         </span>
                         <Link
-                          to={`/places/${placeId}`}
+                          to={`/places/${place.providerPlaceId || placeId}`}
+                          state={{ placeData: place }}
                           className="text-[#0ea5e9] hover:underline flex items-center gap-1 font-bold"
                         >
                           <span>Details</span>
@@ -509,20 +554,43 @@ export default function MyTrips() {
 
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-6">
-              {inspectTrip.itinerary && Array.isArray(inspectTrip.itinerary) ? (
-                inspectTrip.itinerary.map((day, idx) => (
-                  <div key={idx} className="border-l-2 border-[#0ea5e9] pl-4 space-y-1 relative">
-                    <div className="absolute -left-1.5 top-0 w-3 h-3 rounded-full bg-[#0ea5e9]" />
-                    <h4 className="font-bold text-slate-800 text-sm">
-                      Day {day.dayNumber}: {day.title || 'Sightseeing'}
-                    </h4>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {day.summary || day.description || 'Custom day activities planned.'}
-                    </p>
-                  </div>
-                ))
+              {inspectTrip.notes && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-100 text-xs text-slate-700">
+                  <strong>Notes:</strong> {inspectTrip.notes}
+                </div>
+              )}
+              {inspectTrip.itinerary && Array.isArray(inspectTrip.itinerary) && inspectTrip.itinerary.length > 0 ? (
+                inspectTrip.itinerary.map((day, idx) => {
+                  const slots = [
+                    ...(day.morning || []).map((a) => ({ ...a, slot: 'Morning' })),
+                    ...(day.afternoon || []).map((a) => ({ ...a, slot: 'Afternoon' })),
+                    ...(day.evening || []).map((a) => ({ ...a, slot: 'Evening' })),
+                  ];
+                  return (
+                    <div key={idx} className="border-l-2 border-[#0ea5e9] pl-4 space-y-2 relative">
+                      <div className="absolute -left-1.5 top-0 w-3 h-3 rounded-full bg-[#0ea5e9]" />
+                      <h4 className="font-bold text-slate-800 text-sm">
+                        Day {day.day || day.dayNumber || idx + 1}{day.title ? `: ${day.title}` : ''}
+                      </h4>
+                      {slots.length > 0 ? (
+                        <ul className="space-y-1 text-xs text-slate-600">
+                          {slots.map((act, aIdx) => (
+                            <li key={aIdx}>
+                              <strong className="text-slate-700">{act.slot}:</strong> {act.name}
+                              {act.description ? ` — ${act.description}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {day.summary || day.description || 'Custom day activities planned.'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
               ) : (
-                <p className="text-xs text-slate-500">Day by day details generated by AI planner.</p>
+                <p className="text-xs text-slate-500">No day-by-day activities recorded for this trip yet.</p>
               )}
             </div>
 
@@ -545,6 +613,93 @@ export default function MyTrips() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Edit Trip Modal */}
+      {editingTrip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleSaveEdit}
+            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-bold text-[#1e3a5f]">Edit Trip</h3>
+              <button
+                type="button"
+                onClick={() => setEditingTrip(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Trip Title</label>
+                <input
+                  type="text"
+                  value={editForm.title}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, title: e.target.value }))}
+                  required
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Budget (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.budget}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, budget: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Status</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, status: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9]"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="planned">Planned</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Notes</label>
+                <textarea
+                  rows={3}
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  placeholder="Add notes, reminders, or booking references..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTrip(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#0ea5e9] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

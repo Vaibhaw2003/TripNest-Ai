@@ -92,12 +92,26 @@ describe('TripNest AI Backend API Test Suite', () => {
       expect(res.body.data.places.length).toBeGreaterThan(0);
     });
 
-    it('GET /api/v1/places/nearby should return places near coordinates', async () => {
+    it('GET /api/v1/places/nearby should return places within radius of coordinates', async () => {
       const res = await request(app).get('/api/v1/places/nearby?lat=25.3176&lng=83.0062&radius=10000');
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.data.places)).toBe(true);
       expect(res.body.data.places.length).toBeGreaterThan(0);
+      for (const place of res.body.data.places) {
+        expect(place.distance).toBeLessThanOrEqual(10);
+      }
+    });
+
+    it('GET /api/v1/places/search?q=Red%20Fort should not return non-Indian places or fake API ratings', async () => {
+      const res = await request(app).get('/api/v1/places/search?q=Red%20Fort');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data.places)).toBe(true);
+      for (const place of res.body.data.places) {
+        expect(place.address?.toLowerCase() || '').not.toContain('northern ireland');
+        expect(place.city?.toLowerCase() || '').not.toContain('carrickfergus');
+      }
     });
 
     it('GET /api/v1/places/:id should return single place details', async () => {

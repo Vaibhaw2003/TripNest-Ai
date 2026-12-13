@@ -38,19 +38,19 @@ export const formatDate = (date, options = {}) => {
 };
 
 /**
- * Format distance in meters to a readable string (meters or kilometers).
+ * Format distance in kilometers to a readable string (meters for < 1 km, or km).
  *
- * @param {number} meters
+ * @param {number} km
  * @returns {string}
  */
-export const formatDistance = (meters) => {
-  if (meters === undefined || meters === null || isNaN(meters)) return '';
-  const m = Number(meters);
+export const formatDistance = (km) => {
+  if (km === undefined || km === null || isNaN(km)) return '';
+  const val = Number(km);
 
-  if (m < 1000) {
-    return `${Math.round(m)} m`;
+  if (val < 1) {
+    return `${Math.round(val * 1000)} m`;
   }
-  return `${(m / 1000).toFixed(1)} km`;
+  return `${val.toFixed(1)} km`;
 };
 
 /**

@@ -43,6 +43,8 @@ const INITIAL_HOTELS = [
     name: 'The Heritage Palace Haveli',
     type: 'Hotel',
     city: 'Jaipur, Rajasthan',
+    lat: 26.9124,
+    lng: 75.7873,
     rating: 4.8,
     reviewsCount: 420,
     pricePerNight: 4200,
@@ -58,6 +60,8 @@ const INITIAL_HOTELS = [
     name: 'Baga Seaside Boutique Stay',
     type: 'Resort',
     city: 'North Goa',
+    lat: 15.5553,
+    lng: 73.7517,
     rating: 4.7,
     reviewsCount: 310,
     pricePerNight: 5800,
@@ -73,6 +77,8 @@ const INITIAL_HOTELS = [
     name: 'Ganga Ghat Heritage Homestay',
     type: 'Homestay',
     city: 'Varanasi, Uttar Pradesh',
+    lat: 25.3015,
+    lng: 83.0076,
     rating: 4.9,
     reviewsCount: 195,
     pricePerNight: 2400,
@@ -88,6 +94,8 @@ const INITIAL_HOTELS = [
     name: 'Zostel Backpacker Hub',
     type: 'Hostel',
     city: 'Rishikesh, Uttarakhand',
+    lat: 30.1311,
+    lng: 78.3245,
     rating: 4.6,
     reviewsCount: 580,
     pricePerNight: 950,
@@ -103,6 +111,8 @@ const INITIAL_HOTELS = [
     name: 'Lake Pichola Royal Vista',
     type: 'Resort',
     city: 'Udaipur, Rajasthan',
+    lat: 24.5753,
+    lng: 73.6806,
     rating: 4.9,
     reviewsCount: 680,
     pricePerNight: 9500,
@@ -118,6 +128,8 @@ const INITIAL_HOTELS = [
     name: 'Pine Valley Alpine Retreat',
     type: 'Guest House',
     city: 'Manali, Himachal Pradesh',
+    lat: 32.2432,
+    lng: 77.1892,
     rating: 4.5,
     reviewsCount: 140,
     pricePerNight: 2800,
@@ -129,6 +141,18 @@ const INITIAL_HOTELS = [
     gradient: 'from-emerald-700 via-teal-800 to-slate-900',
   },
 ];
+
+function calcDistanceKm(lat1, lon1, lat2, lon2) {
+  if ([lat1, lon1, lat2, lon2].some((v) => typeof v !== 'number' || Number.isNaN(v))) return null;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+}
 
 export default function Hotels() {
   const { currentLocation, requestLocation } = useUserLocation();
@@ -155,23 +179,35 @@ export default function Hotels() {
         const list = Array.isArray(raw) ? raw : [];
         if (list.length > 0) {
           // Normalize API data to hotel schema with real image API resolution
-          const mapped = list.map((item, idx) => ({
-            _id: item._id || item.id || `ht-api-${idx}`,
-            name: item.name,
-            type: item.type || item.category || 'Hotel',
-            city: item.city || item.address || 'India',
-            rating: item.rating || 4.5,
-            reviewsCount: item.reviewsCount || 100,
-            pricePerNight: item.price || 3500,
-            distance: item.distance || (idx + 1) * 1.5,
-            amenities: item.amenities || ['wifi', 'ac', 'restaurant'],
-            description: item.description || 'Comfortable stay with modern amenities and welcoming hospitality.',
-            bookingUrl: item.externalUrl || item.bookingUrl || 'https://www.booking.com',
-            imageUrl: item.imageUrl || getPlaceImageUrl(item, 'hotels', item.city),
-            gradient: idx % 2 === 0 ? 'from-blue-700 via-sky-600 to-indigo-800' : 'from-amber-700 via-rose-700 to-red-800',
-          }));
+          const mapped = list.map((item, idx) => {
+            const hLat = item.lat ?? item.location?.lat ?? null;
+            const hLng = item.lng ?? item.location?.lng ?? null;
+            const computedDist =
+              currentLocation?.lat && currentLocation?.lng && typeof hLat === 'number' && typeof hLng === 'number'
+                ? calcDistanceKm(currentLocation.lat, currentLocation.lng, hLat, hLng)
+                : item.distance ?? null;
+
+            return {
+              _id: item._id || item.id || `ht-api-${idx}`,
+              name: item.name,
+              type: item.type || item.category || 'Hotel',
+              city: item.city || item.address || 'India',
+              lat: hLat,
+              lng: hLng,
+              rating: typeof item.rating === 'number' ? item.rating : null,
+              reviewsCount: typeof item.reviewsCount === 'number' ? item.reviewsCount : null,
+              pricePerNight: typeof item.price === 'number' ? item.price : null,
+              distance: computedDist,
+              amenities: Array.isArray(item.amenities) ? item.amenities : [],
+              description: item.description || 'Accommodation in India.',
+              bookingUrl: item.externalUrl || item.bookingUrl || '',
+              imageUrl: item.imageUrl || null,
+              demoData: Boolean(item.demoData),
+              gradient: idx % 2 === 0 ? 'from-blue-700 via-sky-600 to-indigo-800' : 'from-amber-700 via-rose-700 to-red-800',
+            };
+          });
           setHotels(mapped);
-          setIsDemoData(false);
+          setIsDemoData(mapped.some((m) => m.demoData));
         } else {
           setHotels(INITIAL_HOTELS);
           setIsDemoData(true);
@@ -198,9 +234,18 @@ export default function Hotels() {
     );
   };
 
-  // Filter and Sort Pipeline
+  // Filter and Sort Pipeline (recomputes real distance whenever GPS updates)
   const filteredHotels = useMemo(() => {
     return hotels
+      .map((h) => {
+        if (currentLocation?.lat && currentLocation?.lng && typeof h.lat === 'number' && typeof h.lng === 'number') {
+          return {
+            ...h,
+            distance: calcDistanceKm(currentLocation.lat, currentLocation.lng, h.lat, h.lng),
+          };
+        }
+        return h;
+      })
       .filter((h) => {
         // Search query
         if (searchQuery.trim()) {
@@ -216,9 +261,9 @@ export default function Hotels() {
         }
 
         // Price range
-        if (priceRange === 'under2k' && h.pricePerNight >= 2000) return false;
-        if (priceRange === '2k-5k' && (h.pricePerNight < 2000 || h.pricePerNight > 5000)) return false;
-        if (priceRange === '5k+' && h.pricePerNight <= 5000) return false;
+        if (priceRange === 'under2k' && (h.pricePerNight === null || h.pricePerNight >= 2000)) return false;
+        if (priceRange === '2k-5k' && (h.pricePerNight === null || h.pricePerNight < 2000 || h.pricePerNight > 5000)) return false;
+        if (priceRange === '5k+' && (h.pricePerNight === null || h.pricePerNight <= 5000)) return false;
 
         // Amenities
         if (selectedAmenities.length > 0) {
@@ -231,13 +276,13 @@ export default function Hotels() {
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
-        if (sortBy === 'price-low') return a.pricePerNight - b.pricePerNight;
-        if (sortBy === 'price-high') return b.pricePerNight - a.pricePerNight;
-        if (sortBy === 'distance') return (a.distance || 99) - (b.distance || 99);
+        if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
+        if (sortBy === 'price-low') return (a.pricePerNight ?? Infinity) - (b.pricePerNight ?? Infinity);
+        if (sortBy === 'price-high') return (b.pricePerNight ?? -Infinity) - (a.pricePerNight ?? -Infinity);
+        if (sortBy === 'distance') return (a.distance ?? Infinity) - (b.distance ?? Infinity);
         return 0;
       });
-  }, [hotels, searchQuery, propertyType, priceRange, selectedAmenities, sortBy]);
+  }, [hotels, currentLocation, searchQuery, propertyType, priceRange, selectedAmenities, sortBy]);
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans pb-16">
@@ -477,13 +522,17 @@ function HotelCard({ hotel }) {
             <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-[11px] font-bold border border-white/20">
               {hotel.type}
             </span>
-            <div className="flex items-center gap-1 bg-black/45 backdrop-blur-md px-2 py-0.5 rounded-lg text-white text-xs font-bold border border-white/10">
-              <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-              <span>{hotel.rating}</span>
-              <span className="text-white/80 text-[10px] font-normal">
-                ({hotel.reviewsCount})
-              </span>
-            </div>
+            {typeof hotel.rating === 'number' && hotel.rating > 0 && (
+              <div className="flex items-center gap-1 bg-black/45 backdrop-blur-md px-2 py-0.5 rounded-lg text-white text-xs font-bold border border-white/10">
+                <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+                <span>{hotel.rating.toFixed(1)}</span>
+                {typeof hotel.reviewsCount === 'number' && hotel.reviewsCount > 0 && (
+                  <span className="text-white/80 text-[10px] font-normal">
+                    ({hotel.reviewsCount})
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div>
@@ -525,19 +574,32 @@ function HotelCard({ hotel }) {
         <div className="pt-3 border-t border-slate-100 space-y-3">
           <div className="flex items-baseline justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Estimated Rate
+              {typeof hotel.pricePerNight === 'number' ? 'Estimated Rate' : 'Rate'}
             </span>
             <div className="text-right">
-              <span className="text-lg font-extrabold text-[#1e3a5f]">
-                {formatCurrency(hotel.pricePerNight)}
-              </span>
-              <span className="text-[11px] text-slate-500 font-medium"> / night</span>
+              {typeof hotel.pricePerNight === 'number' ? (
+                <>
+                  <span className="text-lg font-extrabold text-[#1e3a5f]">
+                    {formatCurrency(hotel.pricePerNight)}
+                  </span>
+                  <span className="text-[11px] text-slate-500 font-medium"> / night</span>
+                </>
+              ) : (
+                <span className="text-xs font-semibold text-slate-500">Check partner site</span>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <Link
               to={`/places/${hotel._id}`}
+              state={{
+                placeData: {
+                  ...hotel,
+                  price: hotel.pricePerNight,
+                  category: 'Hotels',
+                },
+              }}
               className="py-2 px-3 text-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
             >
               View Details

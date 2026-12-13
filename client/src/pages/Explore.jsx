@@ -24,7 +24,9 @@ import {
   ChevronRight,
   Sparkles,
   RefreshCw,
-  Eye
+  Eye,
+  Landmark,
+  AlertCircle
 } from 'lucide-react';
 import { useLocation as useUserLocation } from '../context/LocationContext';
 import { searchPlaces, getNearbyPlaces, savePlaces } from '../services/api';
@@ -37,19 +39,18 @@ export const normalizeCategory = (cat) => {
   const c = String(cat).toLowerCase().trim();
   if (['hotel', 'hotels', 'resort', 'stay', 'homestay', 'hostel', 'lodging'].includes(c)) return 'Hotels';
   if (['restaurant', 'restaurants', 'food', 'cafe', 'dining', 'eatery', 'bar'].includes(c)) return 'Restaurants';
-  if (['temple', 'temples', 'spiritual', 'ghat', 'gurdwara', 'mosque', 'church', 'shrine'].includes(c)) return 'Temples';
-  if (['activity', 'activities', 'safari', 'rafting', 'adventure', 'tour', 'trek', 'sports', 'park', 'nature', 'garden'].includes(c)) return 'Activities';
-  if (['attraction', 'attractions', 'monument', 'museum', 'sight', 'heritage', 'palace', 'fort'].includes(c)) return 'Attractions';
+  if (['temple', 'temples', 'spiritual', 'sacred site', 'ghat', 'gurdwara', 'mosque', 'church', 'shrine'].includes(c)) return 'Temples';
+  if (['activity', 'activities', 'safari', 'rafting', 'adventure', 'tour', 'trek', 'sports', 'park', 'park & leisure', 'nature', 'nature & adventure', 'entertainment', 'garden'].includes(c)) return 'Activities';
+  if (['attraction', 'attractions', 'historic sight', 'viewpoint', 'monument', 'museum', 'sight', 'heritage', 'palace', 'fort', 'destination'].includes(c)) return 'Attractions';
   return cat.charAt(0).toUpperCase() + cat.slice(1);
 };
 
-// Returns a realistic estimated price display for place cards and map popups
+// Returns a verified price display ONLY if reliable price data is present (never invents prices)
 export const getEstimatedRateDisplay = (place) => {
   const normCat = normalizeCategory(place?.category);
 
-  if (place?.price !== undefined && place?.price !== null && typeof place.price === 'number') {
+  if (place?.price !== undefined && place?.price !== null && typeof place.price === 'number' && !Number.isNaN(place.price)) {
     if (place.price === 0) {
-      if (normCat === 'Temples' || normCat === 'Attractions') return 'Free Admission';
       return 'Free Entry';
     }
     const formatted = formatCurrency(place.price);
@@ -59,42 +60,7 @@ export const getEstimatedRateDisplay = (place) => {
     return `${formatted} entry`;
   }
 
-  const range = place?.priceRange || place?.priceLevel;
-  if (range === '₹' || range === '$') {
-    if (normCat === 'Hotels') return '₹1,200 / night (Budget)';
-    if (normCat === 'Restaurants') return '₹250 / person (Budget)';
-    if (normCat === 'Activities') return '₹300 - ₹500';
-    if (normCat === 'Temples') return 'Free / Voluntary Donation';
-    return '₹50 - ₹100 entry';
-  }
-  if (range === '₹₹' || range === '$$') {
-    if (normCat === 'Hotels') return '₹3,500 / night (Comfort)';
-    if (normCat === 'Restaurants') return '₹750 / person (Casual)';
-    if (normCat === 'Activities') return '₹1,200 - ₹2,000';
-    return '₹250 - ₹500 entry';
-  }
-  if (range === '₹₹₹' || range === '$$$') {
-    if (normCat === 'Hotels') return '₹7,500 / night (Premium)';
-    if (normCat === 'Restaurants') return '₹1,800 / person (Fine Dining)';
-    if (normCat === 'Activities') return '₹3,000 - ₹5,000';
-    return '₹600 - ₹1,000 entry';
-  }
-  if (range === '₹₹₹₹' || range === '₹₹₹₹₹' || range === '$$$$') {
-    if (normCat === 'Hotels') return '₹18,000+ / night (Luxury)';
-    if (normCat === 'Restaurants') return '₹3,500+ / person (Gourmet)';
-    if (normCat === 'Activities') return '₹6,000+ (Exclusive)';
-    return '₹1,500+ (VIP Access)';
-  }
-
-  if (normCat === 'Hotels') return '₹2,500 / night (Est.)';
-  if (normCat === 'Restaurants') return '₹600 / person (Est.)';
-  if (normCat === 'Activities') return '₹1,000 (Est.)';
-  if (normCat === 'Temples') return 'Free Admission';
-  if (place?.priceRange === 'Free' || String(place?.price).toLowerCase() === 'free') {
-    return 'Free Admission';
-  }
-
-  return 'Free Admission';
+  return 'Price not listed';
 };
 
 // Maps any place's price, priceRange, or priceLevel to a standard tier ('$', '$$', '$$$', '$$$$')
@@ -112,7 +78,7 @@ export const getPlaceTier = (p) => {
     if (p.price <= 6000) return '$$$';
     return '$$$$';
   }
-  return '$';
+  return null;
 };
 
 // Custom Pin Icon using HTML & SVG to guarantee zero 404 asset issues
@@ -309,14 +275,13 @@ export default function Explore() {
   // Data State
   const [places, setPlaces] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState(null);
   const [savedIds, setSavedIds] = useState(new Set());
   const [selectedPlaceForMap, setSelectedPlaceForMap] = useState(null);
 
   // Synchronize input with URL param changes
   useEffect(() => {
-    if (urlDestination) {
-      setSearchQuery(urlDestination);
-    }
+    setSearchQuery(urlDestination);
   }, [urlDestination]);
 
   // Fetch places
@@ -324,21 +289,31 @@ export default function Explore() {
     let isMounted = true;
     const fetchPlacesData = async () => {
       setLoading(true);
+      setApiError(null);
       try {
         let results = [];
-        const queryTerm = searchQuery.trim() || urlDestination;
+        const queryTerm = (urlDestination || searchQuery).trim();
         const isCurrentLocationQuery =
           queryTerm.toLowerCase().includes('current location') ||
           queryTerm.toLowerCase().includes('nearby') ||
           (!queryTerm && (urlLat || currentLocation?.lat));
 
-        const latToUse = urlLat || currentLocation?.lat;
-        const lngToUse = urlLng || currentLocation?.lng;
+        const rawLat = urlLat ?? currentLocation?.lat;
+        const rawLng = urlLng ?? currentLocation?.lng;
+        const hasValidCoords =
+          typeof rawLat === 'number' &&
+          typeof rawLng === 'number' &&
+          Number.isFinite(rawLat) &&
+          Number.isFinite(rawLng) &&
+          rawLat >= -90 &&
+          rawLat <= 90 &&
+          rawLng >= -180 &&
+          rawLng <= 180;
 
-        if (isCurrentLocationQuery && latToUse && lngToUse) {
+        if (isCurrentLocationQuery && hasValidCoords) {
           const res = await getNearbyPlaces({
-            lat: latToUse,
-            lng: lngToUse,
+            lat: rawLat,
+            lng: rawLng,
             radius: distanceMax * 1000,
             category: selectedCategory !== 'All' ? selectedCategory : undefined,
           });
@@ -351,10 +326,22 @@ export default function Explore() {
           });
           const raw = res?.data?.places || res?.places || (Array.isArray(res?.data) ? res.data : []) || (Array.isArray(res) ? res : []);
           results = Array.isArray(raw) ? raw : [];
-        } else if (latToUse && lngToUse) {
+
+          // If searchPlaces returned nothing and URL has valid coordinates from a Geoapify card, fallback to nearby around those coordinates
+          if (results.length === 0 && Number.isFinite(urlLat) && Number.isFinite(urlLng)) {
+            const nearRes = await getNearbyPlaces({
+              lat: urlLat,
+              lng: urlLng,
+              radius: distanceMax * 1000,
+              category: selectedCategory !== 'All' ? selectedCategory : undefined,
+            });
+            const nearRaw = nearRes?.data?.places || nearRes?.places || [];
+            results = Array.isArray(nearRaw) ? nearRaw : [];
+          }
+        } else if (hasValidCoords) {
           const res = await getNearbyPlaces({
-            lat: latToUse,
-            lng: lngToUse,
+            lat: rawLat,
+            lng: rawLng,
             radius: distanceMax * 1000,
             category: selectedCategory !== 'All' ? selectedCategory : undefined,
           });
@@ -369,18 +356,28 @@ export default function Explore() {
           results = Array.isArray(raw) ? raw : [];
         }
 
-        // If API returns no records, provide filtered mock data so user always sees rich experience
-        if (!Array.isArray(results) || results.length === 0) {
-          results = MOCK_PLACES;
-        }
+        // Deduplicate & validate coordinates
+        const seen = new Set();
+        const deduped = results.filter((p) => {
+          const pLat = p.location?.lat ?? p.lat;
+          const pLng = p.location?.lng ?? p.lng;
+          if (pLat !== undefined && pLng !== undefined && (!Number.isFinite(Number(pLat)) || !Number.isFinite(Number(pLng)))) {
+            return false;
+          }
+          const key = `${String(p.name || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String(p.city || '').toLowerCase()}`;
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
 
         if (isMounted) {
-          setPlaces(results);
+          setPlaces(deduped);
         }
       } catch (err) {
         console.error('Error fetching places:', err);
         if (isMounted) {
-          setPlaces(MOCK_PLACES);
+          setPlaces([]);
+          setApiError(err?.response?.data?.message || 'Unable to load destinations right now.');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -391,12 +388,14 @@ export default function Explore() {
     return () => {
       isMounted = false;
     };
-  }, [searchQuery, urlDestination, urlLat, urlLng, selectedCategory, currentLocation, distanceMax]);
+  }, [urlDestination, urlLat, urlLng, selectedCategory, currentLocation, distanceMax]);
 
   // Handle Search Input submit
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     const newParams = new URLSearchParams(searchParams);
+    newParams.delete('lat');
+    newParams.delete('lng');
     if (searchQuery.trim()) {
       newParams.set('destination', searchQuery.trim());
     } else {
@@ -446,44 +445,45 @@ export default function Explore() {
       }
 
       // Distance match if location available
-      if (p.distance && p.distance > distanceMax) {
+      if (typeof p.distance === 'number' && p.distance > distanceMax) {
         return false;
-      }
-
-      // Query match (if search input differs from URL)
-      if (searchQuery && !urlDestination) {
-        const queryLower = searchQuery.toLowerCase();
-        const nameMatch = p.name?.toLowerCase().includes(queryLower);
-        const cityMatch = p.city?.toLowerCase().includes(queryLower);
-        const descMatch = p.description?.toLowerCase().includes(queryLower);
-        if (!nameMatch && !cityMatch && !descMatch) return false;
       }
 
       return true;
     });
-  }, [places, selectedCategory, minRating, priceTier, distanceMax, searchQuery, urlDestination]);
+  }, [places, selectedCategory, minRating, priceTier, distanceMax]);
 
-  // Center coordinates calculation
+  // Center coordinates calculation (prioritize explicit destination search/URL coords over GPS)
   const mapCenter = useMemo(() => {
-    if (currentLocation?.lat && currentLocation?.lng) {
-      return { lat: currentLocation.lat, lng: currentLocation.lng, zoom: 13 };
+    if (Number.isFinite(urlLat) && Number.isFinite(urlLng)) {
+      return { lat: urlLat, lng: urlLng, zoom: 13 };
     }
-    if (filteredPlaces.length > 0 && filteredPlaces[0].location?.lat) {
+    if (filteredPlaces.length > 0 && urlDestination && !urlDestination.toLowerCase().includes('current location')) {
+      const pLat = filteredPlaces[0].location?.lat ?? filteredPlaces[0].lat;
+      const pLng = filteredPlaces[0].location?.lng ?? filteredPlaces[0].lng;
+      if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+        return { lat: pLat, lng: pLng, zoom: 12 };
+      }
+    }
+    if (currentLocation?.lat && currentLocation?.lng) {
+      return { lat: currentLocation.lat, lng: currentLocation.lng, zoom: 12 };
+    }
+    if (filteredPlaces.length > 0 && (filteredPlaces[0].location?.lat || filteredPlaces[0].lat)) {
       return {
-        lat: filteredPlaces[0].location.lat,
-        lng: filteredPlaces[0].location.lng,
+        lat: filteredPlaces[0].location?.lat ?? filteredPlaces[0].lat,
+        lng: filteredPlaces[0].location?.lng ?? filteredPlaces[0].lng,
         zoom: 11,
       };
     }
     // Default: India Center
     return { lat: 20.5937, lng: 78.9629, zoom: 5 };
-  }, [currentLocation, filteredPlaces]);
+  }, [urlLat, urlLng, urlDestination, currentLocation, filteredPlaces]);
 
-  // Save place toggle
+  // Save place toggle (matches backend savePlaceSchema)
   const toggleSavePlace = async (place, e) => {
     e.preventDefault();
     e.stopPropagation();
-    const id = place._id || place.id;
+    const id = String(place._id || place.id);
     const isCurrentlySaved = savedIds.has(id);
     const updated = new Set(savedIds);
 
@@ -494,12 +494,16 @@ export default function Explore() {
       updated.add(id);
       setSavedIds(updated);
       try {
+        const lat = place.location?.lat ?? place.lat;
+        const lng = place.location?.lng ?? place.lng;
         await savePlaces({
-          placeId: id,
+          provider: place.demoData ? 'demo' : id.startsWith('geo-') ? 'geoapify' : 'osm',
+          providerPlaceId: id,
           name: place.name,
-          category: place.category,
-          price: place.price,
-          rating: place.rating,
+          category: normalizeCategory(place.category),
+          address: place.address || place.city || '',
+          ...(Number.isFinite(lat) && Number.isFinite(lng) ? { coordinates: { lat, lng } } : {}),
+          imageUrl: place.imageUrl || '',
         });
       } catch (err) {
         console.error('Failed to save place:', err);
@@ -810,13 +814,17 @@ export default function Explore() {
                           <h4 className="font-bold text-slate-800 text-sm mt-0.5 line-clamp-1">
                             {place.name}
                           </h4>
-                          <div className="flex items-center gap-1 text-amber-500 text-xs font-bold my-1">
-                            <Star className="w-3 h-3 fill-amber-500" />
-                            <span>{place.rating || '4.5'}</span>
-                            <span className="text-slate-400 font-normal ml-1">
-                              ({place.reviewsCount || 120})
-                            </span>
-                          </div>
+                          {typeof place.rating === 'number' && place.rating > 0 && (
+                            <div className="flex items-center gap-1 text-amber-500 text-xs font-bold my-1">
+                              <Star className="w-3 h-3 fill-amber-500" />
+                              <span>{place.rating.toFixed(1)}</span>
+                              {typeof place.reviewsCount === 'number' && place.reviewsCount > 0 && (
+                                <span className="text-slate-400 font-normal ml-1">
+                                  ({place.reviewsCount})
+                                </span>
+                              )}
+                            </div>
+                          )}
                           <p className="text-xs text-slate-600 line-clamp-2 mb-2">
                             {place.description}
                           </p>
@@ -826,6 +834,7 @@ export default function Explore() {
                             </span>
                             <Link
                               to={`/places/${place._id || place.id}`}
+                              state={{ placeData: place }}
                               className="text-[11px] font-bold text-[#0ea5e9] hover:underline"
                             >
                               Details &rarr;
@@ -861,6 +870,18 @@ export default function Explore() {
                       <div className="h-3 bg-slate-100 rounded w-5/6" />
                     </div>
                   ))}
+                </div>
+              ) : apiError ? (
+                <div className="bg-white rounded-2xl border border-rose-200 p-10 text-center max-w-lg mx-auto shadow-sm my-12 space-y-3">
+                  <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
+                  <h3 className="text-lg font-bold text-slate-800">Could Not Load Places</h3>
+                  <p className="text-xs sm:text-sm text-slate-500">{apiError}</p>
+                  <button
+                    onClick={resetFilters}
+                    className="mt-2 px-5 py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-xs shadow-md transition"
+                  >
+                    Reset & Retry
+                  </button>
                 </div>
               ) : filteredPlaces.length === 0 ? (
                 /* Empty State */
@@ -904,12 +925,16 @@ export default function Explore() {
 function PlaceCard({ place, isSaved, onSaveToggle }) {
   const placeId = place._id || place.id;
   const normCat = normalizeCategory(place.category);
-  const [imgUrl, setImgUrl] = useState(() => place.imageUrl || getPlaceImageUrl(place, normCat, place.city));
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgUrl, setImgUrl] = useState(() => place.imageUrl || null);
+  const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    if (!place.imageUrl) {
+    setImgError(false);
+    if (place.imageUrl) {
+      setImgUrl(place.imageUrl);
+    } else {
+      setImgUrl(null);
       fetchWikipediaPhoto(place.name).then((wikiImg) => {
         if (isMounted && wikiImg) {
           setImgUrl(wikiImg);
@@ -919,20 +944,29 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
     return () => { isMounted = false; };
   }, [place.name, place.imageUrl]);
 
+  const hasRating = typeof place.rating === 'number' && Number.isFinite(place.rating) && place.rating > 0;
+  const hasReviews = typeof place.reviewsCount === 'number' && place.reviewsCount > 0;
+
   return (
     <div className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 border border-slate-200/80 flex flex-col group transform hover:-translate-y-1">
-      {/* Real Place Image Area */}
-      <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
-        <img
-          src={imgUrl}
-          alt={place.name}
-          onLoad={() => setImgLoaded(true)}
-          onError={() => setImgUrl(getPlaceImageUrl(normCat))}
-          className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 ${
-            imgLoaded ? 'opacity-100' : 'opacity-85'
-          }`}
-          loading="lazy"
-        />
+      {/* Real Place Image Area or Clean Landmark Placeholder (no duplicate random images) */}
+      <div className="relative h-48 w-full bg-gradient-to-br from-[#1e3a5f] via-[#0284c7] to-[#0ea5e9] overflow-hidden">
+        {imgUrl && !imgError ? (
+          <img
+            src={imgUrl}
+            alt={place.name}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+            loading="lazy"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center text-white/85 px-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center mb-2 border border-white/20">
+              <Landmark className="w-6 h-6 text-sky-100" />
+            </div>
+            <span className="text-xs font-semibold text-sky-100">{normCat}</span>
+          </div>
+        )}
 
         {/* Gradient shadow overlay for legibility */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30 pointer-events-none" />
@@ -955,15 +989,21 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
           </button>
         </div>
 
-        {/* Rating & City */}
+        {/* Verified Rating & City */}
         <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between z-10 text-white pointer-events-none">
-          <div className="flex items-center gap-1 bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-md text-xs font-bold border border-white/10">
-            <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-            <span>{place.rating || '4.5'}</span>
-            <span className="text-white/70 text-[10px] font-normal">
-              ({place.reviewsCount || 180})
-            </span>
-          </div>
+          {hasRating ? (
+            <div className="flex items-center gap-1 bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-md text-xs font-bold border border-white/10">
+              <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+              <span>{place.rating.toFixed(1)}</span>
+              {hasReviews && (
+                <span className="text-white/70 text-[10px] font-normal">
+                  ({place.reviewsCount})
+                </span>
+              )}
+            </div>
+          ) : (
+            <div />
+          )}
           {place.city && (
             <span className="text-xs font-semibold text-white/95 drop-shadow-sm flex items-center gap-1">
               <MapPin className="w-3 h-3 text-sky-400" />
@@ -980,7 +1020,7 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
             {place.name}
           </h3>
 
-          {place.distance && (
+          {typeof place.distance === 'number' && Number.isFinite(place.distance) && (
             <p className="mt-1 text-xs text-teal-600 font-medium flex items-center gap-1">
               <Navigation className="w-3 h-3" />
               <span>{formatDistance(place.distance)}</span>
@@ -992,11 +1032,11 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
           </p>
         </div>
 
-        {/* Footer with Price and View Details Button */}
+        {/* Footer with Price (if available) and View Details Button */}
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-              Estimated Rate
+              {typeof place.price === 'number' ? 'Price' : 'Info'}
             </span>
             <span className="text-xs sm:text-sm font-extrabold text-slate-800">
               {getEstimatedRateDisplay(place)}
@@ -1005,6 +1045,7 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
 
           <Link
             to={`/places/${placeId}`}
+            state={{ placeData: place }}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-50 text-[#0ea5e9] hover:bg-[#0ea5e9] hover:text-white font-bold text-xs transition duration-150"
           >
             <span>View Details</span>

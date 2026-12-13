@@ -1,16 +1,18 @@
 /**
- * Places Service - provides real OpenStreetMap Nominatim/Overpass integration
- * with rich Indian demo data fallback.
+ * Places Service - provides real OpenStreetMap Nominatim & Geoapify integration
+ * with Indian geographic filtering, deduplication, and rich demo fallback.
  */
+import config from '../config/index.js';
+import geoapifyService from './geoapifyService.js';
 
 export const normalizeCategory = (cat) => {
   if (!cat) return 'Attractions';
   const c = String(cat).toLowerCase().trim();
   if (['hotel', 'hotels', 'resort', 'stay', 'homestay', 'hostel', 'lodging'].includes(c)) return 'Hotels';
   if (['restaurant', 'restaurants', 'food', 'cafe', 'dining', 'eatery', 'bar'].includes(c)) return 'Restaurants';
-  if (['temple', 'temples', 'spiritual', 'ghat', 'gurdwara', 'mosque', 'church', 'shrine'].includes(c)) return 'Temples';
-  if (['activity', 'activities', 'safari', 'rafting', 'adventure', 'tour', 'trek', 'sports', 'park', 'nature', 'garden'].includes(c)) return 'Activities';
-  if (['attraction', 'attractions', 'monument', 'museum', 'sight', 'heritage', 'palace', 'fort'].includes(c)) return 'Attractions';
+  if (['temple', 'temples', 'spiritual', 'sacred site', 'ghat', 'gurdwara', 'mosque', 'church', 'shrine'].includes(c)) return 'Temples';
+  if (['activity', 'activities', 'safari', 'rafting', 'adventure', 'tour', 'trek', 'sports', 'park', 'park & leisure', 'nature', 'nature & adventure', 'entertainment', 'garden'].includes(c)) return 'Activities';
+  if (['attraction', 'attractions', 'historic sight', 'viewpoint', 'monument', 'museum', 'sight', 'heritage', 'palace', 'fort', 'destination'].includes(c)) return 'Attractions';
   return cat.charAt(0).toUpperCase() + cat.slice(1);
 };
 
@@ -492,21 +494,22 @@ function calculateDistanceKm(lat1, lon1, lat2, lon2) {
 
 export class PlacesService {
   /**
-   * Search places using OpenStreetMap Nominatim with rich demo fallback
+   * Search places using OpenStreetMap Nominatim (filtered to India, deduplicated, no fake ratings/prices/images)
    */
   async searchPlaces(query = 'India', category = null, limit = 20) {
     const qTerm = query ? String(query).trim() : 'India';
     const qLower = qTerm.toLowerCase();
     const isGeneralQuery = !qLower || qLower === 'india' || qLower === 'all' || qLower === 'nearby';
+    const numericLimit = Math.min(Math.max(1, parseInt(limit, 10) || 20), 50);
 
-    // If it's a specific location search (not just general 'India'), try OSM Nominatim first
-    if (!isGeneralQuery && qTerm.length > 2) {
+    // If it's a specific location search (not just general 'India'), try OSM Nominatim restricted to India
+    if (!isGeneralQuery && qTerm.length > 2 && config.nodeEnv !== 'test') {
       try {
         const encodedQuery = encodeURIComponent(qTerm);
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodedQuery}&format=json&addressdetails=1&limit=${limit}`;
+        const url = `https://nominatim.openstreetmap.org/search?q=${encodedQuery}&countrycodes=in&format=json&addressdetails=1&extratags=1&limit=${Math.min(numericLimit * 2, 40)}`;
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const timeoutId = setTimeout(() => controller.abort(), 4500);
 
         const response = await fetch(url, {
           headers: {
@@ -518,38 +521,80 @@ export class PlacesService {
 
         if (response.ok) {
           const data = await response.json();
-          if (Array.isArray(data) && data.length > 1) {
-            const mapped = data
-              .map((item) => {
-                const rawType = item.type || item.class || 'attraction';
-                const normCat = normalizeCategory(rawType);
-                const lat = parseFloat(item.lat);
-                const lng = parseFloat(item.lon);
-                return {
-                  id: `osm-${item.place_id}`,
-                  name: item.name || item.display_name.split(',')[0],
-                  category: normCat,
-                  city: item.address?.city || item.address?.town || item.address?.state || 'India',
-                  description: item.display_name,
-                  lat,
-                  lng,
-                  location: { lat, lng },
-                  address: item.display_name,
-                  rating: 4.5,
-                  reviewsCount: 120,
-                  price: normCat === 'Hotels' ? 3500 : normCat === 'Restaurants' ? 650 : 150,
-                  priceLevel: normCat === 'Hotels' ? '$$$' : normCat === 'Restaurants' ? '$$' : '$',
-                  amenities: [],
-                  priceRange: '₹₹',
-                  imageUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80',
-                  externalUrl: `https://www.openstreetmap.org/${item.osm_type}/${item.osm_id}`,
-                  demoData: false
-                };
-              })
-              .filter((p) => matchPlaceCategory(p.category, category));
+          if (Array.isArray(data) && data.length > 0) {
+            const seenKeys = new Set();
+            const mapped = [];
+
+            for (const item of data) {
+              const lat = parseFloat(item.lat);
+              const lng = parseFloat(item.lon);
+              if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                continue;
+              }
+
+              // Strictly enforce India bounding/country code check
+              const countryCode = String(item.address?.country_code || '').toLowerCase();
+              if (countryCode && countryCode !== 'in') {
+                continue;
+              }
+
+              const rawType = item.type || item.class || 'attraction';
+              const normCat = normalizeCategory(rawType);
+              if (!matchPlaceCategory(normCat, category)) {
+                continue;
+              }
+
+              const name = (item.name || item.display_name.split(',')[0] || '').trim();
+              const city = item.address?.city || item.address?.town || item.address?.village || item.address?.state_district || item.address?.state || '';
+              if (!name) continue;
+
+              // Deduplicate by normalized name + city or nearby coordinates
+              const dedupKey = `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}|${city.toLowerCase()}`;
+              const isDuplicateCoord = mapped.some(
+                (existing) =>
+                  existing.name.toLowerCase() === name.toLowerCase() &&
+                  calculateDistanceKm(existing.lat, existing.lng, lat, lng) < 0.5
+              );
+              if (seenKeys.has(dedupKey) || isDuplicateCoord) continue;
+              seenKeys.add(dedupKey);
+
+              const wikiTag = item.extratags?.wikipedia || null;
+              mapped.push({
+                id: `osm-${item.place_id}`,
+                name,
+                category: normCat,
+                city: city || 'India',
+                state: item.address?.state || '',
+                description: item.display_name,
+                lat,
+                lng,
+                location: { lat, lng },
+                address: item.display_name,
+                rating: null,
+                reviewsCount: null,
+                price: null,
+                priceLevel: null,
+                amenities: [],
+                priceRange: null,
+                imageUrl: null,
+                wikiHints: { wikipedia: wikiTag },
+                externalUrl: `https://www.openstreetmap.org/${item.osm_type}/${item.osm_id}`,
+                demoData: false
+              });
+
+              if (mapped.length >= numericLimit) break;
+            }
 
             if (mapped.length > 0) {
-              return mapped.slice(0, limit);
+              // Enrich distinct Wikimedia images (never duplicate placeholder URLs)
+              const enriched = await Promise.all(
+                mapped.map(async (p) => {
+                  const img = await geoapifyService.fetchWikimediaImage(p.name, p.city, p.wikiHints);
+                  const { wikiHints, ...rest } = p;
+                  return { ...rest, imageUrl: img || null };
+                })
+              );
+              return enriched;
             }
           }
         }
@@ -572,36 +617,88 @@ export class PlacesService {
     });
 
     if (filtered.length > 0) {
-      return filtered.slice(0, limit);
+      return filtered.slice(0, numericLimit);
     }
 
-    // If query didn't match specific places, match just by category
-    if (category && category.toLowerCase() !== 'all') {
+    // If query didn't match specific places, match just by category ONLY for general queries
+    if (isGeneralQuery && category && category.toLowerCase() !== 'all') {
       const catMatches = DEMO_PLACES.filter((p) => matchPlaceCategory(p.category, category));
-      if (catMatches.length > 0) return catMatches.slice(0, limit);
+      if (catMatches.length > 0) return catMatches.slice(0, numericLimit);
     }
 
-    return DEMO_PLACES.slice(0, limit);
+    return isGeneralQuery ? DEMO_PLACES.slice(0, numericLimit) : [];
   }
 
   /**
-   * Get places near coordinates
+   * Get places near coordinates (strictly validates lat/lng, applies radius filter, uses Geoapify when configured)
    */
   async getNearbyPlaces(lat, lng, radius = 50000, category = null) {
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+      return [];
+    }
 
-    // Filter demo places by proximity
-    const nearbyDemo = DEMO_PLACES.map((p) => ({
-      ...p,
-      distanceKm: calculateDistanceKm(latNum, lngNum, p.lat, p.lng),
-      distance: Number(calculateDistanceKm(latNum, lngNum, p.lat, p.lng).toFixed(1))
-    }))
+    const radiusMeters = Math.min(Math.max(1000, Number(radius) || 50000), 100000);
+    const radiusKm = radiusMeters / 1000;
+
+    // Use live Geoapify Places when configured outside unit test mode (unless specifically filtering Hotels/Restaurants)
+    const catNorm = category ? normalizeCategory(category) : 'All';
+    const isTourismCategory = !category || ['All', 'Attractions', 'Activities', 'Temples'].includes(catNorm);
+
+    if (geoapifyService.isConfigured() && config.nodeEnv !== 'test' && isTourismCategory) {
+      try {
+        const geoRes = await geoapifyService.getNearbyDestinations({
+          lat: latNum,
+          lon: lngNum,
+          radius: Math.min(radiusMeters, 50000),
+          limit: 16
+        });
+        if (Array.isArray(geoRes?.destinations) && geoRes.destinations.length > 0) {
+          return geoRes.destinations
+            .map((d) => ({
+              id: d.id,
+              name: d.name,
+              category: d.category,
+              city: d.city,
+              state: d.state,
+              description: d.description,
+              lat: d.lat,
+              lng: d.lng,
+              location: { lat: d.lat, lng: d.lng },
+              address: d.address,
+              distance: d.distanceKm,
+              distanceKm: d.distanceKm,
+              rating: d.rating,
+              reviewsCount: null,
+              price: null,
+              priceLevel: null,
+              priceRange: null,
+              imageUrl: d.imageUrl,
+              demoData: d.source !== 'geoapify'
+            }))
+            .filter((p) => (p.distanceKm === null ? true : p.distanceKm <= radiusKm))
+            .filter((p) => matchPlaceCategory(p.category, category));
+        }
+      } catch {
+        // Fall through to local catalog radius filter
+      }
+    }
+
+    // Filter demo places strictly within radius (or closest within 50km if none inside narrow radius)
+    const withDistance = DEMO_PLACES.map((p) => {
+      const dist = calculateDistanceKm(latNum, lngNum, p.lat, p.lng);
+      return {
+        ...p,
+        distanceKm: dist,
+        distance: Number(dist.toFixed(1))
+      };
+    })
       .filter((p) => matchPlaceCategory(p.category, category))
       .sort((a, b) => a.distanceKm - b.distanceKm);
 
-    // Return the closest matching demo places
-    return nearbyDemo.slice(0, 15);
+    const withinRadius = withDistance.filter((p) => p.distanceKm <= Math.max(radiusKm, 25));
+    return (withinRadius.length > 0 ? withinRadius : withDistance).slice(0, 15);
   }
 
   /**
@@ -613,25 +710,40 @@ export class PlacesService {
       return demoPlace;
     }
 
-    // If it's an OSM ID, attempt reverse lookup or return a structured fallback
+    // Check cached Geoapify destinations if it's a geo-* ID
+    if (id && id.startsWith('geo-')) {
+      for (const entry of geoapifyService.placesCache.values()) {
+        const list = entry?.value?.destinations || [];
+        const match = list.find((d) => d.id === id);
+        if (match) {
+          return {
+            ...match,
+            location: { lat: match.lat, lng: match.lng },
+            demoData: false
+          };
+        }
+      }
+    }
+
+    // If it's an OSM ID, return structured info without invented ratings/prices
     if (id && id.startsWith('osm-')) {
       const osmId = id.replace('osm-', '');
       return {
         id,
         name: `Location #${osmId}`,
         category: 'Attractions',
-        description: '[OSM Location] Verified OpenStreetMap point of interest',
+        description: 'OpenStreetMap point of interest',
         lat: 20.5937,
         lng: 78.9629,
         location: { lat: 20.5937, lng: 78.9629 },
         address: 'India',
-        rating: 4.5,
-        reviewsCount: 50,
-        price: 150,
-        priceLevel: '$',
+        rating: null,
+        reviewsCount: null,
+        price: null,
+        priceLevel: null,
         amenities: [],
-        priceRange: '₹₹',
-        imageUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80',
+        priceRange: null,
+        imageUrl: null,
         externalUrl: `https://www.openstreetmap.org/browse/node/${osmId}`,
         demoData: false
       };

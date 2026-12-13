@@ -149,7 +149,7 @@ export const Footer = () => {
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-sky-400 shrink-0" />
-                <span>+1 (800) 555-NEST</span>
+                <span>+91 8874812003</span>
               </div>
             </div>
             <div className="pt-2">

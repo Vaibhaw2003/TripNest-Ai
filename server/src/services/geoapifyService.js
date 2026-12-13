@@ -7,7 +7,7 @@ export const GEOAPIFY_CATEGORIES = [
   'tourism.sights',
   'tourism.attraction.viewpoint',
   'leisure.park',
-  'natural',
+  'natural.protected_area',
   'entertainment'
 ];
 
@@ -415,11 +415,22 @@ export class GeoapifyService {
     const lon = typeof props.lon === 'number' ? props.lon : Number(coords[0]);
     const lat = typeof props.lat === 'number' ? props.lat : Number(coords[1]);
 
-    const rawName = (props.datasource?.raw?.['name:en'] || props.name || '').trim();
+    const rawName = (
+      props.datasource?.raw?.['name:en'] ||
+      props.name_other?.en ||
+      props.name ||
+      ''
+    ).trim();
     if (!rawName || rawName.length < 3 || Number.isNaN(lat) || Number.isNaN(lon)) {
       return null;
     }
     const name = rawName;
+    const lowerName = name.toLowerCase();
+
+    // Filter out obvious non-tourist local entries (schools, godowns, generic cinemas/shops)
+    if (/\b(godown|vidyalaya|school|bike zone|cinema|multiplex|cinemas|pvr|inox)\b/i.test(lowerName)) {
+      return null;
+    }
 
     const city = props.city || props.town || props.village || props.county || fallbackCity || '';
     const state = props.state || props.region || fallbackState || '';
@@ -439,12 +450,20 @@ export class GeoapifyService {
       ? String(rawDesc).slice(0, 180)
       : `${category} located in ${[city, state].filter(Boolean).join(', ') || props.formatted || 'nearby area'}.`;
 
+    const isLandmark = categories.some((c) =>
+      c.startsWith('tourism.sights') ||
+      c.startsWith('tourism.attraction') ||
+      c.startsWith('natural.protected_area') ||
+      c.startsWith('entertainment.museum') ||
+      c.startsWith('entertainment.zoo')
+    );
+
     const relevanceScore =
-      (wikiHints.wikipedia || wikiHints.wikimediaCommons ? 30 : 0) +
+      (wikiHints.wikipedia || wikiHints.wikimediaCommons ? 40 : 0) +
       (rating ? 15 : 0) +
       (props.datasource?.raw?.description ? 10 : 0) +
-      (categories.some((c) => c.startsWith('tourism.')) ? 15 : 5) -
-      (distanceKm !== null ? Math.min(distanceKm * 0.4, 20) : 0);
+      (isLandmark ? 20 : 5) -
+      (distanceKm !== null ? Math.min(distanceKm * 0.25, 15) : 0);
 
     return {
       id: props.place_id ? `geo-${props.place_id}` : `geo-${lat.toFixed(4)}-${lon.toFixed(4)}`,
@@ -603,16 +622,16 @@ export class GeoapifyService {
 
     const params = new URLSearchParams({
       categories: GEOAPIFY_CATEGORIES.join(','),
+      conditions: 'named',
       filter: `circle:${lon},${lat},${clampedRadius}`,
-      bias: `proximity:${lon},${lat}`,
-      limit: '100',
+      limit: '40',
       apiKey: config.geoapifyApiKey
     });
 
     const url = `https://api.geoapify.com/v2/places?${params.toString()}`;
     let response;
     try {
-      response = await this.fetchWithTimeout(url, {}, 7000);
+      response = await this.fetchWithTimeout(url, {}, 25000);
     } catch (err) {
       throw new AppError(`Unable to reach Geoapify Places API: ${err.message}`, 502);
     }
@@ -636,16 +655,23 @@ export class GeoapifyService {
       .filter(Boolean);
 
     const unique = this.deduplicateAndSort(normalized, clampedLimit);
-    const destinations = await this.enrichImages(unique);
+    let destinations = await this.enrichImages(unique);
+    let source = 'geoapify';
+
+    // Graceful fallback if Geoapify returns zero attractions around a remote coordinate
+    if (destinations.length === 0) {
+      destinations = await this.getFallbackDestinations(lat, lon, null, clampedLimit);
+      source = 'fallback';
+    }
 
     const payload = {
       destinations,
       location: locationInfo,
       total: destinations.length,
       radiusMeters: clampedRadius,
-      source: 'geoapify',
+      source,
       isConfigured: true,
-      attribution: 'Powered by Geoapify • © OpenStreetMap contributors',
+      attribution: source === 'geoapify' ? 'Powered by Geoapify • © OpenStreetMap contributors' : null,
       cached: false
     };
 

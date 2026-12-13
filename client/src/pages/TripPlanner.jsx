@@ -35,6 +35,7 @@ import {
   Heart
 } from 'lucide-react';
 import { generateItinerary, createTrip } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate } from '../utils/formatters';
 
 const INTEREST_OPTIONS = [
@@ -62,9 +63,11 @@ const TRANSPORT_MODES = [
 ];
 
 export default function TripPlanner() {
+  const { isAuthenticated } = useAuth();
   const [viewMode, setViewMode] = useState('form'); // 'form' or 'itinerary'
   const [generating, setGenerating] = useState(false);
-  const [saveStatus, setSaveStatus] = useState(null); // 'saving', 'saved', 'error'
+  const [saveStatus, setSaveStatus] = useState(null); // 'saving', 'saved', 'error', 'auth_required'
+  const [formError, setFormError] = useState(null);
   const [shareFeedback, setShareFeedback] = useState(false);
 
   // Form inputs
@@ -99,13 +102,22 @@ export default function TripPlanner() {
   // Generate Itinerary
   const handleGenerateItinerary = async (e) => {
     if (e) e.preventDefault();
-    if (!destination.trim()) return;
+    if (!destination.trim()) {
+      setFormError('Please enter a destination in India.');
+      return;
+    }
+
+    const formattedDestination = destination.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    const start = new Date(startDate || Date.now());
+    const end = new Date(endDate || Date.now() + 3 * 86400000);
+    if (startDate && endDate && end < start) {
+      setFormError('End date cannot be earlier than start date.');
+      return;
+    }
+    setFormError(null);
 
     setGenerating(true);
     try {
-      const formattedDestination = destination.trim().replace(/\b\w/g, (c) => c.toUpperCase());
-      const start = new Date(startDate || Date.now());
-      const end = new Date(endDate || Date.now() + 3 * 86400000);
       const diffTime = Math.abs(end - start);
       const durationDays = Math.max(1, Math.min(14, Math.ceil(diffTime / (1000 * 60 * 60 * 24)) || 3));
       const targetBudget = Number(budget) || 15000;
@@ -365,6 +377,10 @@ export default function TripPlanner() {
   // Save Trip to API
   const handleSaveTrip = async () => {
     if (!itinerary || !itinerary.days) return;
+    if (!isAuthenticated) {
+      setSaveStatus('auth_required');
+      return;
+    }
     setSaveStatus('saving');
     try {
       const formattedDestination = (destination || itinerary.destination || 'India')
@@ -570,6 +586,13 @@ export default function TripPlanner() {
                   </div>
                 </div>
               </div>
+
+              {formError && (
+                <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
               {/* Budget INR */}
               <div>
@@ -993,6 +1016,16 @@ export default function TripPlanner() {
                     >
                       View this trip in My Trips &rarr;
                     </Link>
+                  )}
+
+                  {saveStatus === 'auth_required' && (
+                    <div className="text-center text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                      Please{' '}
+                      <Link to="/login" className="text-[#0ea5e9] underline font-bold">
+                        sign in
+                      </Link>{' '}
+                      to save this trip to your account.
+                    </div>
                   )}
 
                   {saveStatus === 'error' && (

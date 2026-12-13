@@ -66,7 +66,7 @@ export default function DestinationSearch({
 
       // If user typed at least 3 chars and no local match, try nominatim geocoding
       if (matches.length === 0 && trimmed.length >= 3) {
-        fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&limit=5`)
+        fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(trimmed)}&limit=5`)
           .then((res) => res.json())
           .then((data) => {
             const externalSuggestions = (data || []).map((item) => ({

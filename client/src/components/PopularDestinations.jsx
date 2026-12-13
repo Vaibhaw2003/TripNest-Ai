@@ -143,7 +143,7 @@ export default function PopularDestinations() {
   const fetchByGps = useCallback(
     async (lat, lon, refresh = false) => {
       const fetchKey = `gps:${lat.toFixed(3)},${lon.toFixed(3)}`;
-      if (!refresh && lastFetchKeyRef.current === fetchKey && destinations.length > 0) {
+      if (!refresh && lastFetchKeyRef.current === fetchKey) {
         return;
       }
       lastFetchKeyRef.current = fetchKey;
@@ -159,16 +159,17 @@ export default function PopularDestinations() {
         setAttribution(data.attribution || null);
         setSourceInfo({ source: data.source, isConfigured: data.isConfigured });
 
-        const locLabel = data.location?.label || locationInfo?.label || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+        const locLabel = data.location?.label || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
         setActiveLocationLabel(locLabel);
       } catch (err) {
         console.error('Failed to load nearby destinations:', err);
+        lastFetchKeyRef.current = '';
         setApiError(err?.response?.data?.message || 'Unable to load nearby destinations right now.');
       } finally {
         setLoading(false);
       }
     },
-    [destinations.length, locationInfo?.label]
+    []
   );
 
   const fetchByCity = useCallback(async (cityName, refresh = false) => {
@@ -250,6 +251,12 @@ export default function PopularDestinations() {
       fetchByGps(currentLocation.lat, currentLocation.lng);
     }
   }, [currentLocation, fetchByGps]);
+
+  useEffect(() => {
+    if (locationInfo?.label && activeMode === 'gps' && !locationInfo.isManual) {
+      setActiveLocationLabel(locationInfo.label);
+    }
+  }, [locationInfo, activeMode]);
 
   const handleEnableGps = async () => {
     try {
