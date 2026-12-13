@@ -22,6 +22,16 @@ export const requireAuth = async (req, res, next) => {
     const decoded = jwt.verify(token, config.jwtSecret);
 
     if (isDatabaseConnected()) {
+      if (decoded.id === 'demo-user-12345') {
+        req.user = {
+          _id: decoded.id,
+          id: decoded.id,
+          name: decoded.name || 'Demo Traveler',
+          email: decoded.email || 'demo@tripnest.ai',
+          preferences: decoded.preferences || { budget: 50000, interests: ['heritage', 'food'], travelStyle: 'standard' }
+        };
+        return next();
+      }
       const currentUser = await User.findById(decoded.id);
       if (!currentUser) {
         return next(

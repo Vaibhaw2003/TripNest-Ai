@@ -119,6 +119,17 @@ export class AuthService {
   async login({ email, password }) {
     const normalizedEmail = email.toLowerCase().trim();
 
+    if (normalizedEmail === defaultDemoUser.email) {
+      const isMatch = await bcrypt.compare(password, defaultDemoUser.passwordHash);
+      if (isMatch) {
+        const token = this.generateToken(defaultDemoUser);
+        return {
+          user: defaultDemoUser.toJSON(),
+          token
+        };
+      }
+    }
+
     if (isDatabaseConnected()) {
       const user = await User.findOne({ email: normalizedEmail });
       if (!user) {
@@ -159,6 +170,9 @@ export class AuthService {
    * Find user by id
    */
   async getUserById(id) {
+    if (id === defaultDemoUser.id) {
+      return defaultDemoUser;
+    }
     if (isDatabaseConnected()) {
       return User.findById(id);
     }
