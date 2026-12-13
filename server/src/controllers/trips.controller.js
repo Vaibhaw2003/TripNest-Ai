@@ -124,7 +124,7 @@ export const updateTrip = async (req, res, next) => {
       }
 
       const updatedTrip = await Trip.findByIdAndUpdate(id, req.body, {
-        new: true,
+        returnDocument: 'after',
         runValidators: true
       });
 

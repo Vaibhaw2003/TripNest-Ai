@@ -100,36 +100,36 @@ export const Footer = () => {
             </ul>
           </div>
 
-          {/* Column 3: Support */}
+          {/* Column 3: Quick Tools */}
           <div className="space-y-3">
             <h3 className="text-base font-semibold text-white tracking-wider uppercase text-xs">
-              Support
+              Features
             </h3>
             <ul className="space-y-2 text-sm text-slate-300">
               <li>
-                <a href="#help" className="hover:text-sky-400 transition-colors">
-                  Help Center & FAQ
-                </a>
+                <Link to="/" className="hover:text-sky-400 transition-colors">
+                  GPS Nearby Destinations
+                </Link>
               </li>
               <li>
-                <a href="#safety" className="hover:text-sky-400 transition-colors">
-                  Safety Information
-                </a>
+                <Link to="/explore" className="hover:text-sky-400 transition-colors">
+                  Interactive Map Explorer
+                </Link>
               </li>
               <li>
-                <a href="#cancellation" className="hover:text-sky-400 transition-colors">
-                  Cancellation Policies
-                </a>
+                <Link to="/ai-guide" className="hover:text-sky-400 transition-colors">
+                  AI Travel FAQ & Advice
+                </Link>
               </li>
               <li>
-                <a href="#feedback" className="hover:text-sky-400 transition-colors">
-                  Submit Feedback
-                </a>
+                <Link to="/trip-planner" className="hover:text-sky-400 transition-colors">
+                  Custom Budget Calculator
+                </Link>
               </li>
               <li>
-                <a href="#status" className="hover:text-sky-400 transition-colors">
-                  System Status
-                </a>
+                <Link to="/login" className="hover:text-sky-400 transition-colors">
+                  Account Sign In
+                </Link>
               </li>
             </ul>
           </div>

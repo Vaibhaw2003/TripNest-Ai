@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Star, Compass, ArrowRight, Sparkles } from 'lucide-react';
+import { MapPin, Star, Landmark, ArrowRight, Sparkles } from 'lucide-react';
 import Badge from './ui/Badge';
-import { getPlaceImageUrl } from '../services/imageService';
 
 export default function PlaceCard({ place = {}, className = '' }) {
   const [imageError, setImageError] = useState(false);
@@ -31,20 +30,21 @@ export default function PlaceCard({ place = {}, className = '' }) {
     >
       {/* Card Image Area */}
       <div className="relative w-full h-48 bg-gradient-to-tr from-[#1e3a5f] to-[#0ea5e9] overflow-hidden">
-        {!imageError ? (
+        {imageUrl && !imageError ? (
           <img
-            src={imageUrl || getPlaceImageUrl(name, category, address)}
+            src={imageUrl}
             alt={name}
             onError={() => setImageError(true)}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             loading="lazy"
           />
         ) : (
-          <img
-            src={getPlaceImageUrl(category || 'attraction')}
-            alt={name}
-            className="w-full h-full object-cover"
-          />
+          <div className="w-full h-full flex flex-col items-center justify-center text-white/85 px-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center mb-2 border border-white/20">
+              <Landmark className="w-6 h-6 text-sky-100" />
+            </div>
+            <span className="text-xs font-semibold text-sky-100">{category}</span>
+          </div>
         )}
 
         {/* Gradient shadow overlay for legibility */}
@@ -137,6 +137,7 @@ export default function PlaceCard({ place = {}, className = '' }) {
         <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
           <Link
             to={`/places/${id}`}
+            state={{ placeData: place }}
             className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#1e3a5f] hover:text-[#0ea5e9] transition-colors group-hover:translate-x-0.5 duration-200"
           >
             <span>View Details</span>

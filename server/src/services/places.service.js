@@ -632,14 +632,14 @@ export class PlacesService {
   /**
    * Get places near coordinates (strictly validates lat/lng, applies radius filter, uses Geoapify when configured)
    */
-  async getNearbyPlaces(lat, lng, radius = 50000, category = null) {
+  async getNearbyPlaces(lat, lng, radius = 25000, category = null) {
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
     if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
       return [];
     }
 
-    const radiusMeters = Math.min(Math.max(1000, Number(radius) || 50000), 100000);
+    const radiusMeters = Math.min(Math.max(1000, Number(radius) || 25000), 100000);
     const radiusKm = radiusMeters / 1000;
 
     // Use live Geoapify Places when configured outside unit test mode (unless specifically filtering Hotels/Restaurants)
@@ -647,45 +647,40 @@ export class PlacesService {
     const isTourismCategory = !category || ['All', 'Attractions', 'Activities', 'Temples'].includes(catNorm);
 
     if (geoapifyService.isConfigured() && config.nodeEnv !== 'test' && isTourismCategory) {
-      try {
-        const geoRes = await geoapifyService.getNearbyDestinations({
-          lat: latNum,
-          lon: lngNum,
-          radius: Math.min(radiusMeters, 50000),
-          limit: 16
-        });
-        if (Array.isArray(geoRes?.destinations) && geoRes.destinations.length > 0) {
-          return geoRes.destinations
-            .map((d) => ({
-              id: d.id,
-              name: d.name,
-              category: d.category,
-              city: d.city,
-              state: d.state,
-              description: d.description,
-              lat: d.lat,
-              lng: d.lng,
-              location: { lat: d.lat, lng: d.lng },
-              address: d.address,
-              distance: d.distanceKm,
-              distanceKm: d.distanceKm,
-              rating: d.rating,
-              reviewsCount: null,
-              price: null,
-              priceLevel: null,
-              priceRange: null,
-              imageUrl: d.imageUrl,
-              demoData: d.source !== 'geoapify'
-            }))
-            .filter((p) => (p.distanceKm === null ? true : p.distanceKm <= radiusKm))
-            .filter((p) => matchPlaceCategory(p.category, category));
-        }
-      } catch {
-        // Fall through to local catalog radius filter
-      }
+      const geoRes = await geoapifyService.getNearbyDestinations({
+        lat: latNum,
+        lon: lngNum,
+        radius: radiusMeters,
+        limit: 16
+      });
+      const list = Array.isArray(geoRes?.destinations) ? geoRes.destinations : [];
+      return list
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          category: d.category,
+          city: d.city,
+          state: d.state,
+          description: d.description,
+          lat: d.lat,
+          lng: d.lng,
+          location: { lat: d.lat, lng: d.lng },
+          address: d.address,
+          distance: d.distanceKm,
+          distanceKm: d.distanceKm,
+          rating: d.rating,
+          reviewsCount: null,
+          price: null,
+          priceLevel: null,
+          priceRange: null,
+          imageUrl: d.imageUrl,
+          demoData: false
+        }))
+        .filter((p) => p.distanceKm !== null && p.distanceKm <= radiusKm)
+        .filter((p) => matchPlaceCategory(p.category, category));
     }
 
-    // Filter demo places strictly within radius (or closest within 50km if none inside narrow radius)
+    // In unit test mode (or Hotels/Restaurants category without Geoapify hotels), enforce exact radius strictly
     const withDistance = DEMO_PLACES.map((p) => {
       const dist = calculateDistanceKm(latNum, lngNum, p.lat, p.lng);
       return {
@@ -694,11 +689,11 @@ export class PlacesService {
         distance: Number(dist.toFixed(1))
       };
     })
+      .filter((p) => p.distanceKm <= radiusKm)
       .filter((p) => matchPlaceCategory(p.category, category))
       .sort((a, b) => a.distanceKm - b.distanceKm);
 
-    const withinRadius = withDistance.filter((p) => p.distanceKm <= Math.max(radiusKm, 25));
-    return (withinRadius.length > 0 ? withinRadius : withDistance).slice(0, 15);
+    return withDistance.slice(0, 15);
   }
 
   /**

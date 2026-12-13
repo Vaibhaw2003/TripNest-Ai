@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const nearbyPlacesQuerySchema = z.object({
   lat: z.coerce.number({ invalid_type_error: 'Latitude must be a valid number' }),
   lng: z.coerce.number({ invalid_type_error: 'Longitude must be a valid number' }),
-  radius: z.coerce.number().positive().optional().default(5000),
+  radius: z.coerce.number().positive().max(100000).optional().default(25000),
   category: z.string().optional()
 });
 

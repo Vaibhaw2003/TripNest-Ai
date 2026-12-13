@@ -19,20 +19,23 @@ import { getNearbyDestinations, searchDestinationsByCity } from '../services/api
 import EmptyState from './ui/EmptyState';
 
 const QUICK_CITIES = ['Varanasi', 'Jaipur', 'Delhi', 'Goa', 'Udaipur', 'Mumbai', 'Rishikesh'];
+const RADIUS_OPTIONS = [10, 25, 50, 100];
 const DEFAULT_CITY = 'Delhi';
 
-function DestinationCard({ dest }) {
+function DestinationCard({ dest, radiusKm = 25 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const showImage = Boolean(dest.imageUrl) && !imageFailed;
 
   const exploreParams = new URLSearchParams({
-    destination: dest.name
+    destination: dest.name,
+    radius: String(radiusKm),
   });
   if (typeof dest.lat === 'number' && typeof dest.lng === 'number') {
     exploreParams.set('lat', String(dest.lat));
     exploreParams.set('lng', String(dest.lng));
   }
 
+  const destId = dest.id || dest._id;
   const locationLine = [dest.city, dest.state].filter(Boolean).join(', ') || dest.address || 'India';
   const hasReliableRating = typeof dest.rating === 'number' && Number.isFinite(dest.rating) && dest.rating > 0;
 
@@ -103,13 +106,24 @@ function DestinationCard({ dest }) {
           </p>
         </div>
 
-        <Link
-          to={`/explore?${exploreParams.toString()}`}
-          className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#0ea5e9] group-hover:text-[#1e3a5f] transition"
-        >
-          <span>Explore Attractions</span>
-          <ChevronRight className="w-4 h-4 transform group-hover:translate-x-1 transition" />
-        </Link>
+        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs font-semibold">
+          {destId && (
+            <Link
+              to={`/places/${destId}`}
+              state={{ placeData: { ...dest, lng: dest.lng ?? dest.lon, distance: dest.distanceKm } }}
+              className="text-slate-600 hover:text-[#1e3a5f] transition"
+            >
+              Details
+            </Link>
+          )}
+          <Link
+            to={`/explore?${exploreParams.toString()}`}
+            className="inline-flex items-center gap-1 text-[#0ea5e9] group-hover:text-[#1e3a5f] transition ml-auto"
+          >
+            <span>Explore Attractions</span>
+            <ChevronRight className="w-4 h-4 transform group-hover:translate-x-1 transition" />
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -121,6 +135,8 @@ export default function PopularDestinations() {
     locationInfo,
     locationError,
     locationLoading,
+    searchRadiusKm,
+    setSearchRadiusKm,
     requestLocation,
     setManualCityLocation
   } = useUserLocation();
@@ -141,8 +157,8 @@ export default function PopularDestinations() {
   const lastFetchKeyRef = useRef('');
 
   const fetchByGps = useCallback(
-    async (lat, lon, refresh = false) => {
-      const fetchKey = `gps:${lat.toFixed(3)},${lon.toFixed(3)}`;
+    async (lat, lon, refresh = false, radiusKm = searchRadiusKm) => {
+      const fetchKey = `gps:${lat.toFixed(3)},${lon.toFixed(3)}:${radiusKm}`;
       if (!refresh && lastFetchKeyRef.current === fetchKey) {
         return;
       }
@@ -151,9 +167,10 @@ export default function PopularDestinations() {
       setApiError(null);
 
       try {
-        const res = await getNearbyDestinations({ lat, lon, radius: 50000, limit: 12, refresh });
+        const res = await getNearbyDestinations({ lat, lon, radius: radiusKm * 1000, limit: 12, refresh });
         const data = res?.data || res || {};
-        const list = Array.isArray(data.destinations) ? data.destinations : [];
+        const list = (Array.isArray(data.destinations) ? data.destinations : [])
+          .filter((d) => typeof d.distanceKm !== 'number' || d.distanceKm <= radiusKm);
         setDestinations(list);
         setActiveMode('gps');
         setAttribution(data.attribution || null);
@@ -169,22 +186,23 @@ export default function PopularDestinations() {
         setLoading(false);
       }
     },
-    []
+    [searchRadiusKm]
   );
 
-  const fetchByCity = useCallback(async (cityName, refresh = false) => {
+  const fetchByCity = useCallback(async (cityName, refresh = false, syncToGlobalContext = true, radiusKm = searchRadiusKm) => {
     const cleanCity = String(cityName || '').trim();
     if (!cleanCity) return;
 
-    lastFetchKeyRef.current = `city:${cleanCity.toLowerCase()}`;
+    lastFetchKeyRef.current = `city:${cleanCity.toLowerCase()}:${radiusKm}`;
     setLoading(true);
     setApiError(null);
     setSelectedCity(cleanCity);
 
     try {
-      const res = await searchDestinationsByCity({ city: cleanCity, limit: 12, refresh });
+      const res = await searchDestinationsByCity({ city: cleanCity, radius: radiusKm * 1000, limit: 12, refresh });
       const data = res?.data || res || {};
-      const list = Array.isArray(data.destinations) ? data.destinations : [];
+      const list = (Array.isArray(data.destinations) ? data.destinations : [])
+        .filter((d) => typeof d.distanceKm !== 'number' || d.distanceKm <= radiusKm);
       setDestinations(list);
       setActiveMode('city');
       setAttribution(data.attribution || null);
@@ -193,7 +211,7 @@ export default function PopularDestinations() {
       const loc = data.location;
       const label = loc?.label || cleanCity;
       setActiveLocationLabel(label);
-      if (loc) {
+      if (loc && syncToGlobalContext) {
         setManualCityLocation(loc);
       }
     } catch (err) {
@@ -202,12 +220,12 @@ export default function PopularDestinations() {
     } finally {
       setLoading(false);
     }
-  }, [setManualCityLocation]);
+  }, [setManualCityLocation, searchRadiusKm]);
 
   // Initial load & automatic GPS check
   useEffect(() => {
     if (currentLocation?.lat && currentLocation?.lng && !currentLocation.isManual) {
-      fetchByGps(currentLocation.lat, currentLocation.lng);
+      fetchByGps(currentLocation.lat, currentLocation.lng, false, searchRadiusKm);
       return;
     }
 
@@ -220,7 +238,7 @@ export default function PopularDestinations() {
             try {
               const loc = await requestLocation();
               if (loc?.lat && loc?.lng && !cancelled) {
-                await fetchByGps(loc.lat, loc.lng);
+                await fetchByGps(loc.lat, loc.lng, false, searchRadiusKm);
                 return;
               }
             } catch {
@@ -233,7 +251,8 @@ export default function PopularDestinations() {
       }
 
       if (!cancelled) {
-        await fetchByCity(DEFAULT_CITY);
+        // Silent default city view does NOT overwrite global GPS location
+        await fetchByCity(DEFAULT_CITY, false, false, searchRadiusKm);
       }
     };
 
@@ -241,16 +260,18 @@ export default function PopularDestinations() {
     return () => {
       cancelled = true;
     };
-    // Run only once on mount; live GPS updates handled by effect below
+    // Run only once on mount; live GPS and radius updates handled by effects below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Automatically fetch nearby destinations whenever GPS location is enabled/updated
+  // Automatically fetch nearby destinations whenever GPS location or shared radius updates
   useEffect(() => {
     if (currentLocation?.lat && currentLocation?.lng && !currentLocation.isManual) {
-      fetchByGps(currentLocation.lat, currentLocation.lng);
+      fetchByGps(currentLocation.lat, currentLocation.lng, false, searchRadiusKm);
+    } else if (activeMode === 'city' && selectedCity && lastFetchKeyRef.current) {
+      fetchByCity(selectedCity, false, currentLocation?.isManual || false, searchRadiusKm);
     }
-  }, [currentLocation, fetchByGps]);
+  }, [currentLocation, searchRadiusKm, activeMode, selectedCity, fetchByGps, fetchByCity]);
 
   useEffect(() => {
     if (locationInfo?.label && activeMode === 'gps' && !locationInfo.isManual) {
@@ -263,7 +284,7 @@ export default function PopularDestinations() {
       const loc = await requestLocation();
       if (loc?.lat && loc?.lng) {
         setShowChangeLocation(false);
-        await fetchByGps(loc.lat, loc.lng, true);
+        await fetchByGps(loc.lat, loc.lng, true, searchRadiusKm);
       }
     } catch {
       // locationError from context is shown cleanly; keep change location accessible
@@ -274,26 +295,30 @@ export default function PopularDestinations() {
   const handleManualCitySubmit = (e) => {
     e.preventDefault();
     if (!cityInput.trim()) return;
-    fetchByCity(cityInput.trim(), false);
+    fetchByCity(cityInput.trim(), false, true, searchRadiusKm);
     setCityInput('');
     setShowChangeLocation(false);
   };
 
   const handleRefresh = () => {
     if (activeMode === 'gps' && currentLocation?.lat && currentLocation?.lng && !currentLocation.isManual) {
-      fetchByGps(currentLocation.lat, currentLocation.lng, true);
+      fetchByGps(currentLocation.lat, currentLocation.lng, true, searchRadiusKm);
     } else {
-      fetchByCity(selectedCity || DEFAULT_CITY, true);
+      fetchByCity(selectedCity || DEFAULT_CITY, true, Boolean(currentLocation?.isManual), searchRadiusKm);
     }
   };
 
   const handleRetry = () => {
     if (activeMode === 'gps' && currentLocation?.lat && currentLocation?.lng && !currentLocation.isManual) {
-      fetchByGps(currentLocation.lat, currentLocation.lng, true);
+      fetchByGps(currentLocation.lat, currentLocation.lng, true, searchRadiusKm);
     } else {
-      fetchByCity(selectedCity || DEFAULT_CITY, true);
+      fetchByCity(selectedCity || DEFAULT_CITY, true, Boolean(currentLocation?.isManual), searchRadiusKm);
     }
   };
+
+  const exploreMapUrl = currentLocation?.lat && currentLocation?.lng
+    ? `/explore?destination=${encodeURIComponent(currentLocation.isManual ? (activeLocationLabel || selectedCity) : 'Current Location')}&lat=${currentLocation.lat}&lng=${currentLocation.lng}&radius=${searchRadiusKm}`
+    : `/explore?destination=${encodeURIComponent(selectedCity || DEFAULT_CITY)}&radius=${searchRadiusKm}`;
 
   return (
     <section id="popular-destinations" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -311,13 +336,31 @@ export default function PopularDestinations() {
           </h2>
           <p className="mt-2 text-slate-600 text-sm sm:text-base max-w-xl">
             {activeMode === 'gps'
-              ? 'Live tourist attractions, viewpoints, parks, and natural gems within 50 km of your current GPS location.'
-              : 'Explore top attractions, historic sights, parks, and viewpoints — enable GPS or search any city.'}
+              ? `Live tourist attractions, viewpoints, parks, and natural gems within ${searchRadiusKm} km of your current GPS location.`
+              : `Explore top attractions, historic sights, parks, and viewpoints within ${searchRadiusKm} km — enable GPS or search any city.`}
           </p>
         </div>
 
-        {/* Location Status & Action Controls */}
+        {/* Location Status, Radius & Action Controls */}
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Shared Search Radius Selector */}
+          <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">
+            <span className="text-slate-400 mr-0.5">Radius:</span>
+            {RADIUS_OPTIONS.map((km) => (
+              <button
+                key={km}
+                type="button"
+                onClick={() => setSearchRadiusKm(km)}
+                className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                  searchRadiusKm === km
+                    ? 'bg-[#1e3a5f] text-white'
+                    : 'hover:bg-slate-100 text-slate-600'
+                }`}
+              >
+                {km}km
+              </button>
+            ))}
+          </div>
           {/* Current Location Pill */}
           {activeLocationLabel && (
             <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#1e3a5f]">
@@ -360,7 +403,7 @@ export default function PopularDestinations() {
           </button>
 
           <Link
-            to="/explore"
+            to={exploreMapUrl}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#0ea5e9] hover:text-[#1e3a5f] transition ml-1"
           >
             <span>Explore Map</span>
@@ -430,7 +473,7 @@ export default function PopularDestinations() {
                 key={city}
                 type="button"
                 onClick={() => {
-                  fetchByCity(city, false);
+                  fetchByCity(city, false, true, searchRadiusKm);
                   setShowChangeLocation(false);
                 }}
                 className={`px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
@@ -490,16 +533,22 @@ export default function PopularDestinations() {
         </div>
       ) : destinations.length === 0 ? (
         <EmptyState
-          title="No destinations found here"
-          description="We couldn't find tourist attractions near this location. Try searching another city or expanding your area."
-          actionText="Search Another City"
-          onAction={() => setShowChangeLocation(true)}
+          title={`No destinations found within ${searchRadiusKm} km`}
+          description={`We couldn't find tourist attractions within ${searchRadiusKm} km of this location.${searchRadiusKm < 100 ? ' Expand your radius or search another city.' : ' Try searching another city.'}`}
+          actionText={searchRadiusKm < 100 ? `Widen to ${searchRadiusKm < 25 ? 25 : searchRadiusKm < 50 ? 50 : 100} km` : 'Search Another City'}
+          onAction={() => {
+            if (searchRadiusKm < 100) {
+              setSearchRadiusKm(searchRadiusKm < 25 ? 25 : searchRadiusKm < 50 ? 50 : 100);
+            } else {
+              setShowChangeLocation(true);
+            }
+          }}
         />
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {destinations.map((dest) => (
-              <DestinationCard key={dest.id || `${dest.name}-${dest.lat}`} dest={dest} />
+              <DestinationCard key={dest.id || `${dest.name}-${dest.lat}`} dest={dest} radiusKm={searchRadiusKm} />
             ))}
           </div>
 

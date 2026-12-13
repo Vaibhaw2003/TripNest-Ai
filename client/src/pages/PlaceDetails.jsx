@@ -27,11 +27,12 @@ import {
   AlertCircle,
   Phone,
   Globe,
-  Compass
+  Compass,
+  Landmark
 } from 'lucide-react';
 import { getPlaceById, savePlaces, deleteSavedPlace, getNearbyPlaces } from '../services/api';
+import { useLocation as useUserLocation } from '../context/LocationContext';
 import { formatCurrency, formatDistance, truncateText } from '../utils/formatters';
-import { getPlaceImageUrl, fetchWikipediaPhoto } from '../services/imageService';
 
 // Custom Pin for Place Details Map
 const customDetailPin = L.divIcon({
@@ -62,67 +63,11 @@ const customDetailPin = L.divIcon({
   popupAnchor: [0, -32],
 });
 
-// Fallback database for direct navigation or offline development
-const FALLBACK_PLACES = {
-  'pl-1': {
-    _id: 'pl-1',
-    name: 'Hawa Mahal (Palace of Winds)',
-    category: 'Attractions',
-    city: 'Jaipur',
-    address: 'Hawa Mahal Rd, Badi Choupad, J.D.A. Market, Jaipur, Rajasthan 302002',
-    lat: 26.9239,
-    lng: 75.8267,
-    rating: 4.8,
-    reviewsCount: 1420,
-    hasVerifiedRating: true,
-    price: 200,
-    website: 'https://rajasthandatabase.gov.in',
-    bookingUrl: 'https://tourism.rajasthan.gov.in',
-    description:
-      'Built in 1799 by Maharaja Sawai Pratap Singh, Hawa Mahal is a five-story red and pink sandstone structure modeled after Lord Krishna’s crown. The palace features 953 exquisitely carved latticework windows (jharokhas) designed to allow royal ladies to observe street festivals without being seen from outside. The unique honeycomb structure also acts as a natural air conditioner via the Venturi effect.',
-    amenities: [
-      { label: 'Audio Tour Guides Available', icon: Compass },
-      { label: 'Wheelchair Accessible Ground Floor', icon: ShieldCheck },
-      { label: 'Photography Permitted', icon: Sparkles },
-      { label: 'Public Restrooms & Drinking Water', icon: Check },
-      { label: 'Guided Heritage Walks', icon: Clock },
-    ],
-    operatingHours: '9:00 AM – 5:00 PM (All days)',
-    bestTimeToVisit: 'October to March (Early morning or sunset)',
-  },
-  'pl-2': {
-    _id: 'pl-2',
-    name: 'The Oberoi Rajvilas',
-    category: 'Hotels',
-    city: 'Jaipur',
-    address: 'Babaji Ka Mode, Goner Rd, Jaipur, Rajasthan 302031',
-    lat: 26.8812,
-    lng: 75.8754,
-    rating: 4.9,
-    reviewsCount: 890,
-    hasVerifiedRating: true,
-    price: 18500,
-    website: 'https://www.oberoihotels.com',
-    bookingUrl: 'https://www.booking.com',
-    description:
-      'Set in 32 acres of beautifully landscaped gardens with pavilions and reflection pools, The Oberoi Rajvilas is an ode to the Rajput princely palaces of Rajasthan. It features luxury royal villas with private pools, handcrafted tented suites, an ancient Shiva temple within the grounds, and award-winning fine dining restaurants.',
-    amenities: [
-      { label: 'Complimentary High-Speed WiFi', icon: Wifi },
-      { label: 'Climate Control AC & Fireplaces', icon: Wind },
-      { label: 'Heated Outdoor Swimming Pool', icon: Waves },
-      { label: 'Fine-dining Rajasthani Cuisine', icon: Utensils },
-      { label: 'Free Valet Parking', icon: Car },
-      { label: 'Ayurvedic Spa & Wellness Center', icon: Sparkles },
-    ],
-    operatingHours: '24-Hour Front Desk',
-    bestTimeToVisit: 'September to April',
-  },
-};
-
 export default function PlaceDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
+  const { searchRadiusKm } = useUserLocation();
   const statePlace = routerLocation.state?.placeData || null;
 
   const [place, setPlace] = useState(null);
@@ -130,19 +75,13 @@ export default function PlaceDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isSaved, setIsSaved] = useState(false);
+  const [savedRecordId, setSavedRecordId] = useState(null);
   const [shareCopied, setShareCopied] = useState(false);
-  const [heroImage, setHeroImage] = useState('');
+  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
-    if (place) {
-      setHeroImage(place.imageUrl || getPlaceImageUrl(place));
-      if (!place.imageUrl) {
-        fetchWikipediaPhoto(place.name).then((wikiImg) => {
-          if (wikiImg) setHeroImage(wikiImg);
-        });
-      }
-    }
-  }, [place]);
+    setImageFailed(false);
+  }, [place?.imageUrl, id]);
 
   useEffect(() => {
     let isMounted = true;
@@ -156,8 +95,8 @@ export default function PlaceDetails() {
           try {
             const res = await getPlaceById(id);
             data = res?.data?.place || res?.place || res?.data || res;
-          } catch (apiErr) {
-            data = FALLBACK_PLACES[id];
+          } catch {
+            data = null;
           }
         }
 
@@ -172,37 +111,27 @@ export default function PlaceDetails() {
           setPlace(data);
         }
 
-        // Fetch nearby recommendations
-        try {
-          const lat = data.lat || data.location?.lat || 26.9124;
-          const lng = data.lng || data.location?.lng || 75.7873;
-          const nearbyRes = await getNearbyPlaces({ lat, lng, radius: 15000 });
-          const rawNearby = nearbyRes?.data?.places || nearbyRes?.places || (Array.isArray(nearbyRes?.data) ? nearbyRes.data : []) || (Array.isArray(nearbyRes) ? nearbyRes : []);
-          const nearbyList = Array.isArray(rawNearby) ? rawNearby : [];
-          if (isMounted) {
-            setNearby(nearbyList.filter((p) => (p._id || p.id) !== id).slice(0, 3));
+        // Fetch live nearby attractions strictly within selected radius around this place
+        const pLat = data.lat ?? data.location?.lat;
+        const pLng = data.lng ?? data.location?.lng ?? data.lon;
+        if (typeof pLat === 'number' && typeof pLng === 'number' && Number.isFinite(pLat) && Number.isFinite(pLng)) {
+          try {
+            const nearbyRes = await getNearbyPlaces({ lat: pLat, lng: pLng, radius: searchRadiusKm * 1000 });
+            const rawNearby = nearbyRes?.data?.places || nearbyRes?.places || [];
+            const nearbyList = Array.isArray(rawNearby) ? rawNearby : [];
+            if (isMounted) {
+              setNearby(
+                nearbyList
+                  .filter((p) => String(p._id || p.id) !== String(id))
+                  .filter((p) => typeof p.distance !== 'number' || p.distance <= searchRadiusKm)
+                  .slice(0, 3)
+              );
+            }
+          } catch {
+            if (isMounted) setNearby([]);
           }
-        } catch (nearbyErr) {
-          if (isMounted) {
-            setNearby([
-              {
-                _id: 'pl-1',
-                name: 'Hawa Mahal',
-                category: 'Attractions',
-                rating: 4.8,
-                price: 200,
-                distance: 1.4,
-              },
-              {
-                _id: 'pl-2',
-                name: 'The Oberoi Rajvilas',
-                category: 'Hotels',
-                rating: 4.9,
-                price: 18500,
-                distance: 3.2,
-              },
-            ]);
-          }
+        } else if (isMounted) {
+          setNearby([]);
         }
       } catch (err) {
         console.error('Error in fetchDetails:', err);
@@ -217,29 +146,37 @@ export default function PlaceDetails() {
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [id, statePlace, searchRadiusKm]);
 
   // Handle Save
   const handleSaveToggle = async () => {
     if (!place) return;
     const newState = !isSaved;
-    setIsSaved(newState);
     try {
       if (newState) {
-        await savePlaces({
-          provider: place.demoData ? 'demo' : 'osm',
-          providerPlaceId: String(place._id || place.id || id),
+        const pId = String(place._id || place.id || id);
+        const res = await savePlaces({
+          provider: place.demoData ? 'demo' : pId.startsWith('geo-') ? 'geoapify' : 'osm',
+          providerPlaceId: pId,
           name: place.name,
           category: place.category || 'attraction',
           address: place.address || place.city || '',
-          ...(place.lat && place.lng ? { coordinates: { lat: Number(place.lat), lng: Number(place.lng) } } : {}),
+          ...(place.lat && (place.lng ?? place.lon) ? { coordinates: { lat: Number(place.lat), lng: Number(place.lng ?? place.lon) } } : {}),
           imageUrl: place.imageUrl || '',
         });
+        const savedId = res?.data?.savedPlace?._id || res?.savedPlace?._id;
+        setSavedRecordId(savedId || null);
+        setIsSaved(true);
+      } else if (savedRecordId) {
+        await deleteSavedPlace(savedRecordId);
+        setSavedRecordId(null);
+        setIsSaved(false);
       } else {
-        await deleteSavedPlace(place._id || id);
+        setIsSaved(false);
       }
     } catch (err) {
       console.error('Failed to update saved place:', err);
+      setIsSaved(false);
     }
   };
 
@@ -283,8 +220,10 @@ export default function PlaceDetails() {
     );
   }
 
-  const lat = place.lat || place.location?.lat || 26.9124;
-  const lng = place.lng || place.location?.lng || 75.7873;
+  const lat = place.lat ?? place.location?.lat ?? null;
+  const lng = place.lng ?? place.location?.lng ?? place.lon ?? null;
+  const hasCoords = typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng);
+  const showHeroImg = Boolean(place.imageUrl) && !imageFailed;
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans pb-20">
@@ -324,15 +263,26 @@ export default function PlaceDetails() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-        {/* Hero Section with Real Photo */}
-        <div className="relative h-72 sm:h-96 w-full rounded-3xl overflow-hidden bg-slate-900 shadow-xl">
-          <img
-            src={heroImage || getPlaceImageUrl(place)}
-            alt={place.name}
-            onError={() => setHeroImage(getPlaceImageUrl(place.category))}
-            className="w-full h-full object-cover"
-            loading="lazy"
-          />
+        {/* Hero Section with Verified Wikimedia/Place Photo or Clean Placeholder */}
+        <div className="relative h-72 sm:h-96 w-full rounded-3xl overflow-hidden bg-gradient-to-br from-[#1e3a5f] via-[#0284c7] to-[#0ea5e9] shadow-xl">
+          {showHeroImg ? (
+            <img
+              src={place.imageUrl}
+              alt={place.name}
+              onError={() => setImageFailed(true)}
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center text-white/80">
+              <div className="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center border border-white/25 mb-2">
+                <Landmark className="w-8 h-8 text-sky-100" />
+              </div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-sky-100">
+                {place.category || 'Destination'}
+              </span>
+            </div>
+          )}
           {/* Gradient overlay for readability */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/40 pointer-events-none" />
 
@@ -343,20 +293,18 @@ export default function PlaceDetails() {
                 {place.category || 'Spot'}
               </span>
 
-              {/* Verified Rating or Unverified badge */}
-              <div className="bg-black/40 backdrop-blur-md px-3 py-1 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 border border-white/20">
-                {place.hasVerifiedRating && place.rating ? (
-                  <>
-                    <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
-                    <span>{place.rating}</span>
+              {/* Verified Rating only if reliable rating exists */}
+              {typeof place.rating === 'number' && place.rating > 0 && !place.demoData && (
+                <div className="bg-black/40 backdrop-blur-md px-3 py-1 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 border border-white/20">
+                  <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
+                  <span>{place.rating.toFixed(1)}</span>
+                  {typeof place.reviewsCount === 'number' && place.reviewsCount > 0 && (
                     <span className="text-white/70 font-normal">
-                      ({place.reviewsCount || 50} verified reviews)
+                      ({place.reviewsCount} reviews)
                     </span>
-                  </>
-                ) : (
-                  <span className="text-slate-200 font-medium">No verified ratings</span>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Place Title & Location */}
@@ -383,93 +331,97 @@ export default function PlaceDetails() {
                 {place.description}
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100 text-xs sm:text-sm">
-                <div>
-                  <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[11px]">
-                    Operating Hours
-                  </span>
-                  <p className="font-bold text-slate-800 mt-0.5">
-                    {place.operatingHours || 'Open daily 9:00 AM – 6:00 PM'}
-                  </p>
+              {(place.operatingHours || place.bestTimeToVisit) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100 text-xs sm:text-sm">
+                  {place.operatingHours && (
+                    <div>
+                      <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[11px]">
+                        Operating Hours
+                      </span>
+                      <p className="font-bold text-slate-800 mt-0.5">{place.operatingHours}</p>
+                    </div>
+                  )}
+                  {place.bestTimeToVisit && (
+                    <div>
+                      <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[11px]">
+                        Best Season to Visit
+                      </span>
+                      <p className="font-bold text-slate-800 mt-0.5">{place.bestTimeToVisit}</p>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <span className="text-slate-400 font-semibold uppercase tracking-wider block text-[11px]">
-                    Best Season to Visit
-                  </span>
-                  <p className="font-bold text-slate-800 mt-0.5">
-                    {place.bestTimeToVisit || 'October through March'}
-                  </p>
-                </div>
-              </div>
+              )}
             </div>
 
-            {/* Amenities & Highlights */}
-            <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
-              <h2 className="text-xl font-bold text-[#1e3a5f]">Features & Amenities</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
-                {(place.amenities || [
-                  { label: 'Public Restrooms', icon: Check },
-                  { label: 'Guided Tours Available', icon: Compass },
-                  { label: 'Parking Space Onsite', icon: Car },
-                  { label: 'Photography Friendly', icon: Sparkles },
-                ]).map((amenity, index) => {
-                  const Icon = amenity.icon || Check;
-                  return (
-                    <div
-                      key={index}
-                      className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-sky-100 text-[#0ea5e9] flex items-center justify-center flex-shrink-0">
-                        <Icon className="w-4 h-4" />
+            {/* Amenities & Highlights (only rendered when place provides amenities) */}
+            {Array.isArray(place.amenities) && place.amenities.length > 0 && (
+              <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
+                <h2 className="text-xl font-bold text-[#1e3a5f]">Features & Amenities</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+                  {place.amenities.map((amenity, index) => {
+                    const Icon = amenity.icon || Check;
+                    return (
+                      <div
+                        key={index}
+                        className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-sky-100 text-[#0ea5e9] flex items-center justify-center flex-shrink-0">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <span className="text-xs sm:text-sm font-semibold text-slate-700">
+                          {typeof amenity === 'string' ? amenity : amenity.label}
+                        </span>
                       </div>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-700">
-                        {typeof amenity === 'string' ? amenity : amenity.label}
-                      </span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Interactive Leaflet Map for Place Location */}
-            <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-[#1e3a5f]">Location & Surroundings</h2>
-                <span className="text-xs text-slate-500 font-mono">
-                  {lat.toFixed(4)}° N, {lng.toFixed(4)}° E
-                </span>
-              </div>
+            {hasCoords && (
+              <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-bold text-[#1e3a5f]">Location & Surroundings</h2>
+                  <span className="text-xs text-slate-500 font-mono">
+                    {lat.toFixed(4)}° N, {lng.toFixed(4)}° E
+                  </span>
+                </div>
 
-              <div className="h-64 sm:h-80 w-full rounded-xl overflow-hidden border border-slate-200 relative">
-                <MapContainer
-                  center={[lat, lng]}
-                  zoom={14}
-                  scrollWheelZoom={false}
-                  style={{ height: '100%', width: '100%' }}
-                >
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  <Marker position={[lat, lng]} icon={customDetailPin}>
-                    <Popup>
-                      <div className="font-bold text-xs">{place.name}</div>
-                      <div className="text-[11px] text-slate-600">{place.address}</div>
-                    </Popup>
-                  </Marker>
-                </MapContainer>
+                <div className="h-64 sm:h-80 w-full rounded-xl overflow-hidden border border-slate-200 relative">
+                  <MapContainer
+                    center={[lat, lng]}
+                    zoom={14}
+                    scrollWheelZoom={false}
+                    style={{ height: '100%', width: '100%' }}
+                  >
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
+                    <Marker position={[lat, lng]} icon={customDetailPin}>
+                      <Popup>
+                        <div className="font-bold text-xs">{place.name}</div>
+                        <div className="text-[11px] text-slate-600">{place.address}</div>
+                      </Popup>
+                    </Marker>
+                  </MapContainer>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Nearby Places Section */}
+            {/* Nearby Places Section (within selected search radius) */}
             {nearby.length > 0 && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-[#1e3a5f]">Nearby Places You Might Like</h2>
+                <h2 className="text-xl font-bold text-[#1e3a5f]">
+                  Nearby Attractions (within {searchRadiusKm} km)
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {nearby.map((item) => (
                     <Link
                       key={item._id || item.id}
                       to={`/places/${item._id || item.id}`}
+                      state={{ placeData: item }}
                       className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs hover:shadow-md transition group block"
                     >
                       <span className="text-[10px] font-bold text-[#0ea5e9] uppercase tracking-wider">
@@ -479,11 +431,21 @@ export default function PlaceDetails() {
                         {item.name}
                       </h4>
                       <div className="mt-2 flex items-center justify-between text-xs font-semibold text-slate-600">
-                        <span>{item.price ? formatCurrency(item.price) : 'Free'}</span>
-                        <span className="text-amber-500 flex items-center gap-0.5">
-                          <Star className="w-3 h-3 fill-amber-500" />
-                          {item.rating || '4.5'}
+                        <span>
+                          {typeof item.distance === 'number'
+                            ? `${item.distance} km away`
+                            : typeof item.price === 'number'
+                            ? item.price === 0
+                              ? 'Free'
+                              : formatCurrency(item.price)
+                            : 'Nearby spot'}
                         </span>
+                        {typeof item.rating === 'number' && item.rating > 0 && (
+                          <span className="text-amber-500 flex items-center gap-0.5">
+                            <Star className="w-3 h-3 fill-amber-500" />
+                            {item.rating.toFixed(1)}
+                          </span>
+                        )}
                       </div>
                     </Link>
                   ))}
@@ -497,24 +459,38 @@ export default function PlaceDetails() {
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-md sticky top-24 space-y-6">
               <div className="flex items-baseline justify-between pb-4 border-b border-slate-100">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Estimated Entry / Rate
+                  {typeof place.price === 'number' ? 'Price / Entry' : 'Pricing Info'}
                 </span>
-                <span className="text-2xl font-black text-[#1e3a5f]">
-                  {place.price ? formatCurrency(place.price) : 'Free Entry'}
+                <span className="text-lg sm:text-xl font-black text-[#1e3a5f]">
+                  {typeof place.price === 'number'
+                    ? place.price === 0
+                      ? 'Free Entry'
+                      : formatCurrency(place.price)
+                    : 'Not listed'}
                 </span>
               </div>
 
               {/* Action Buttons */}
               <div className="space-y-3">
-                <a
-                  href={place.bookingUrl || place.website || 'https://www.incredibleindia.org'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#0ea5e9] hover:from-[#152942] hover:to-[#0284c7] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition active:scale-[0.98]"
-                >
-                  <span>Book / Official Site</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                {(place.bookingUrl || place.website || place.externalUrl) ? (
+                  <a
+                    href={place.bookingUrl || place.website || place.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#0ea5e9] hover:from-[#152942] hover:to-[#0284c7] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition active:scale-[0.98]"
+                  >
+                    <span>Book / Official Site</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                ) : hasCoords ? (
+                  <Link
+                    to={`/explore?destination=${encodeURIComponent(place.name)}&lat=${lat}&lng=${lng}&radius=${searchRadiusKm}`}
+                    className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#0ea5e9] hover:from-[#152942] hover:to-[#0284c7] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition"
+                  >
+                    <span>Explore Surrounding Map</span>
+                    <Compass className="w-4 h-4" />
+                  </Link>
+                ) : null}
 
                 <button
                   type="button"

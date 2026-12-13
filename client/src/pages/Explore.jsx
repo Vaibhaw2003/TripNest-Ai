@@ -31,7 +31,6 @@ import {
 import { useLocation as useUserLocation } from '../context/LocationContext';
 import { searchPlaces, getNearbyPlaces, savePlaces } from '../services/api';
 import { formatCurrency, formatDistance, truncateText } from '../utils/formatters';
-import { getPlaceImageUrl, fetchWikipediaPhoto } from '../services/imageService';
 
 // Normalizes varied category strings (singular/plural/casing/aliases) to standard categories
 export const normalizeCategory = (cat) => {
@@ -134,135 +133,35 @@ function MapUpdater({ center, zoom }) {
 
 const CATEGORIES = ['All', 'Hotels', 'Restaurants', 'Attractions', 'Activities', 'Temples'];
 
-const MOCK_PLACES = [
-  {
-    _id: 'pl-1',
-    name: 'Hawa Mahal (Palace of Winds)',
-    category: 'Attractions',
-    city: 'Jaipur',
-    location: { lat: 26.9239, lng: 75.8267 },
-    rating: 4.8,
-    reviewsCount: 1420,
-    price: 200,
-    priceLevel: '$$',
-    distance: 2.1,
-    description: 'Iconic five-story pink sandstone palace with 953 intricately carved jharokha honeycomb windows.',
-    imageGradient: 'from-pink-600 via-rose-500 to-amber-600',
-  },
-  {
-    _id: 'pl-2',
-    name: 'The Oberoi Rajvilas',
-    category: 'Hotels',
-    city: 'Jaipur',
-    location: { lat: 26.8812, lng: 75.8754 },
-    rating: 4.9,
-    reviewsCount: 890,
-    price: 18500,
-    priceLevel: '$$$$',
-    distance: 7.4,
-    description: 'Luxury resort set in 32 acres of lush gardens with royal tents, private pools, and Rajasthani dining.',
-    imageGradient: 'from-blue-700 via-indigo-600 to-sky-700',
-  },
-  {
-    _id: 'pl-3',
-    name: 'Laxmi Mishthan Bhandar (LMB)',
-    category: 'Restaurants',
-    city: 'Jaipur',
-    location: { lat: 26.9215, lng: 75.8242 },
-    rating: 4.6,
-    reviewsCount: 3100,
-    price: 600,
-    priceLevel: '$$',
-    distance: 1.5,
-    description: 'Legendary pure vegetarian restaurant famous for authentic Rajasthani Dal Baati Churma and Ghewar.',
-    imageGradient: 'from-orange-600 via-amber-600 to-yellow-600',
-  },
-  {
-    _id: 'pl-4',
-    name: 'Amer Fort & Elephant Ridge',
-    category: 'Attractions',
-    city: 'Jaipur',
-    location: { lat: 26.9855, lng: 75.8513 },
-    rating: 4.9,
-    reviewsCount: 4200,
-    price: 500,
-    priceLevel: '$$',
-    distance: 11.2,
-    description: 'Majestic hilltop fortress overlooking Maota Lake with grand courtyard, Sheesh Mahal, and light show.',
-    imageGradient: 'from-amber-700 via-orange-600 to-red-600',
-  },
-  {
-    _id: 'pl-5',
-    name: 'Kashi Vishwanath Temple',
-    category: 'Temples',
-    city: 'Varanasi',
-    location: { lat: 25.3109, lng: 83.0107 },
-    rating: 4.9,
-    reviewsCount: 5100,
-    price: 0,
-    priceLevel: '$',
-    distance: 0.8,
-    description: 'One of the twelve sacred Jyotirlinga shrines dedicated to Lord Shiva, located on the sacred Ganges banks.',
-    imageGradient: 'from-amber-600 via-yellow-600 to-red-700',
-  },
-  {
-    _id: 'pl-6',
-    name: 'Hot Air Balloon Safari',
-    category: 'Activities',
-    city: 'Jaipur',
-    location: { lat: 26.9550, lng: 75.8050 },
-    rating: 4.7,
-    reviewsCount: 340,
-    price: 7500,
-    priceLevel: '$$$$',
-    distance: 8.5,
-    description: 'Soar high above royal palaces, ancient forts, and desert villages at tranquil sunrise hours.',
-    imageGradient: 'from-purple-600 via-pink-600 to-rose-600',
-  },
-  {
-    _id: 'pl-7',
-    name: 'Taj Fort Aguada Resort',
-    category: 'Hotels',
-    city: 'Goa',
-    location: { lat: 15.4989, lng: 73.7731 },
-    rating: 4.8,
-    reviewsCount: 1250,
-    price: 14000,
-    priceLevel: '$$$$',
-    distance: 15.0,
-    description: 'Clifftop coastal resort overlooking the Arabian Sea with Portuguese ramparts and direct beach access.',
-    imageGradient: 'from-cyan-700 via-teal-600 to-blue-800',
-  },
-  {
-    _id: 'pl-8',
-    name: 'Ganges Sunrise Boat Voyage',
-    category: 'Activities',
-    city: 'Varanasi',
-    location: { lat: 25.3050, lng: 83.0080 },
-    rating: 4.9,
-    reviewsCount: 2200,
-    price: 450,
-    priceLevel: '$',
-    distance: 1.2,
-    description: 'Peaceful dawn wooden boat ride observing ancient morning prayers, bathers, and centuries-old riverside architecture.',
-    imageGradient: 'from-indigo-600 via-sky-600 to-teal-600',
-  },
-];
+function haversineKm(lat1, lon1, lat2, lon2) {
+  if (![lat1, lon1, lat2, lon2].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+}
 
 export default function Explore() {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlDestination = searchParams.get('destination') || '';
   const urlLat = searchParams.get('lat') ? parseFloat(searchParams.get('lat')) : null;
   const urlLng = searchParams.get('lng') ? parseFloat(searchParams.get('lng')) : null;
+  const urlRadius = searchParams.get('radius') ? parseInt(searchParams.get('radius'), 10) : null;
   const urlBudget = searchParams.get('budget');
 
-  const { currentLocation, requestLocation, locationLoading } = useUserLocation();
+  const { currentLocation, requestLocation, locationLoading, searchRadiusKm, setSearchRadiusKm } = useUserLocation();
 
-  // Search & Filter State
+  // Search & Filter State (synced with LocationContext searchRadiusKm)
   const [searchQuery, setSearchQuery] = useState(urlDestination);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [viewMode, setViewMode] = useState('list'); // 'list' or 'map'
-  const [distanceMax, setDistanceMax] = useState(50); // in km
+  const [distanceMax, setDistanceMax] = useState(() =>
+    Number.isFinite(urlRadius) ? Math.min(100, Math.max(2, urlRadius)) : searchRadiusKm
+  ); // in km
   const [minRating, setMinRating] = useState(0); // 0, 3, 4, 4.5
   const [priceTier, setPriceTier] = useState(() => {
     if (urlBudget === 'budget') return '$';
@@ -271,6 +170,26 @@ export default function Explore() {
     return 'all';
   });
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
+  // Sync URL radius or shared LocationContext radius
+  useEffect(() => {
+    if (Number.isFinite(urlRadius)) {
+      const clamped = Math.min(100, Math.max(2, urlRadius));
+      setDistanceMax(clamped);
+      setSearchRadiusKm(clamped);
+    }
+  }, [urlRadius, setSearchRadiusKm]);
+
+  const handleRadiusChange = (nextKm) => {
+    const clamped = Math.min(100, Math.max(2, Number(nextKm) || 25));
+    setDistanceMax(clamped);
+    setSearchRadiusKm(clamped);
+    if (searchParams.has('radius')) {
+      const next = new URLSearchParams(searchParams);
+      next.set('radius', String(clamped));
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Data State
   const [places, setPlaces] = useState([]);
@@ -298,8 +217,15 @@ export default function Explore() {
           queryTerm.toLowerCase().includes('nearby') ||
           (!queryTerm && (urlLat || currentLocation?.lat));
 
-        const rawLat = urlLat ?? currentLocation?.lat;
-        const rawLng = urlLng ?? currentLocation?.lng;
+        const hasUrlCoords =
+          Number.isFinite(urlLat) &&
+          Number.isFinite(urlLng) &&
+          urlLat >= -90 &&
+          urlLat <= 90 &&
+          urlLng >= -180 &&
+          urlLng <= 180;
+        const rawLat = hasUrlCoords ? urlLat : currentLocation?.lat;
+        const rawLng = hasUrlCoords ? urlLng : currentLocation?.lng;
         const hasValidCoords =
           typeof rawLat === 'number' &&
           typeof rawLng === 'number' &&
@@ -310,7 +236,7 @@ export default function Explore() {
           rawLng >= -180 &&
           rawLng <= 180;
 
-        if (isCurrentLocationQuery && hasValidCoords) {
+        if ((isCurrentLocationQuery || hasUrlCoords) && hasValidCoords) {
           const res = await getNearbyPlaces({
             lat: rawLat,
             lng: rawLng,
@@ -326,18 +252,6 @@ export default function Explore() {
           });
           const raw = res?.data?.places || res?.places || (Array.isArray(res?.data) ? res.data : []) || (Array.isArray(res) ? res : []);
           results = Array.isArray(raw) ? raw : [];
-
-          // If searchPlaces returned nothing and URL has valid coordinates from a Geoapify card, fallback to nearby around those coordinates
-          if (results.length === 0 && Number.isFinite(urlLat) && Number.isFinite(urlLng)) {
-            const nearRes = await getNearbyPlaces({
-              lat: urlLat,
-              lng: urlLng,
-              radius: distanceMax * 1000,
-              category: selectedCategory !== 'All' ? selectedCategory : undefined,
-            });
-            const nearRaw = nearRes?.data?.places || nearRes?.places || [];
-            results = Array.isArray(nearRaw) ? nearRaw : [];
-          }
         } else if (hasValidCoords) {
           const res = await getNearbyPlaces({
             lat: rawLat,
@@ -414,6 +328,7 @@ export default function Explore() {
         newParams.set('destination', 'Current Location');
         newParams.set('lat', loc.lat.toFixed(6));
         newParams.set('lng', loc.lng.toFixed(6));
+        newParams.set('radius', String(distanceMax));
         setSearchParams(newParams);
       }
     } catch (err) {
@@ -424,34 +339,54 @@ export default function Explore() {
   // Filter places based on Category, Rating, Price, and Distance
   const filteredPlaces = useMemo(() => {
     const list = Array.isArray(places) ? places : [];
-    return list.filter((p) => {
-      // Category match
-      if (selectedCategory !== 'All') {
-        const norm = normalizeCategory(p.category);
-        if (norm !== selectedCategory) {
+    const activeOriginLat = Number.isFinite(urlLat) ? urlLat : currentLocation?.lat;
+    const activeOriginLng = Number.isFinite(urlLng) ? urlLng : currentLocation?.lng;
+    const hasOrigin = Number.isFinite(activeOriginLat) && Number.isFinite(activeOriginLng);
+
+    return list
+      .map((p) => {
+        if (typeof p.distance === 'number') return p;
+        const pLat = p.location?.lat ?? p.lat;
+        const pLng = p.location?.lng ?? p.lng;
+        if (hasOrigin && Number.isFinite(pLat) && Number.isFinite(pLng)) {
+          return { ...p, distance: haversineKm(activeOriginLat, activeOriginLng, pLat, pLng) };
+        }
+        return p;
+      })
+      .filter((p) => {
+        // Category match
+        if (selectedCategory !== 'All') {
+          const norm = normalizeCategory(p.category);
+          if (norm !== selectedCategory) {
+            return false;
+          }
+        }
+
+        // Rating match
+        if (minRating > 0 && (p.rating || 0) < minRating) {
           return false;
         }
-      }
 
-      // Rating match
-      if (minRating > 0 && (p.rating || 0) < minRating) {
-        return false;
-      }
+        // Price Tier match
+        if (priceTier !== 'all') {
+          const tier = getPlaceTier(p);
+          if (tier !== priceTier) return false;
+        }
 
-      // Price Tier match
-      if (priceTier !== 'all') {
-        const tier = getPlaceTier(p);
-        if (tier !== priceTier) return false;
-      }
+        // Enforce selected radius whenever distance relative to origin is known (unless searching a named distant city without coords)
+        const isDistantTextSearch =
+          Boolean(urlDestination) &&
+          !urlDestination.toLowerCase().includes('current location') &&
+          !urlDestination.toLowerCase().includes('nearby') &&
+          !Number.isFinite(urlLat);
 
-      // Distance match if location available
-      if (typeof p.distance === 'number' && p.distance > distanceMax) {
-        return false;
-      }
+        if (!isDistantTextSearch && typeof p.distance === 'number' && p.distance > distanceMax) {
+          return false;
+        }
 
-      return true;
-    });
-  }, [places, selectedCategory, minRating, priceTier, distanceMax]);
+        return true;
+      });
+  }, [places, selectedCategory, minRating, priceTier, distanceMax, urlLat, urlLng, urlDestination, currentLocation]);
 
   // Center coordinates calculation (prioritize explicit destination search/URL coords over GPS)
   const mapCenter = useMemo(() => {
@@ -515,7 +450,8 @@ export default function Explore() {
     setSelectedCategory('All');
     setMinRating(0);
     setPriceTier('all');
-    setDistanceMax(50);
+    setDistanceMax(25);
+    setSearchRadiusKm(25);
     setSearchQuery('');
     setSearchParams({});
   };
@@ -740,7 +676,7 @@ export default function Explore() {
                   min="2"
                   max="100"
                   value={distanceMax}
-                  onChange={(e) => setDistanceMax(Number(e.target.value))}
+                  onChange={(e) => handleRadiusChange(e.target.value)}
                   className="w-full accent-[#0ea5e9]"
                 />
               </div>
@@ -929,20 +865,9 @@ function PlaceCard({ place, isSaved, onSaveToggle }) {
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
     setImgError(false);
-    if (place.imageUrl) {
-      setImgUrl(place.imageUrl);
-    } else {
-      setImgUrl(null);
-      fetchWikipediaPhoto(place.name).then((wikiImg) => {
-        if (isMounted && wikiImg) {
-          setImgUrl(wikiImg);
-        }
-      });
-    }
-    return () => { isMounted = false; };
-  }, [place.name, place.imageUrl]);
+    setImgUrl(place.imageUrl || null);
+  }, [place.imageUrl]);
 
   const hasRating = typeof place.rating === 'number' && Number.isFinite(place.rating) && place.rating > 0;
   const hasReviews = typeof place.reviewsCount === 'number' && place.reviewsCount > 0;

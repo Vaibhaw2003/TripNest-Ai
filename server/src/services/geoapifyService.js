@@ -13,8 +13,40 @@ export const GEOAPIFY_CATEGORIES = [
 
 const PLACES_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const IMAGE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const MAX_RADIUS_METERS = 50000;
+const MAX_RADIUS_METERS = 100000;
+const DEFAULT_RADIUS_METERS = 25000;
 const DEFAULT_LIMIT = 16;
+
+const IMAGE_STOPWORDS = new Set([
+  'park', 'garden', 'gardens', 'lake', 'road', 'marg', 'street', 'nagar', 'colony',
+  'phase', 'sector', 'block', 'hotel', 'temple', 'mandir', 'masjid', 'church', 'india',
+  'city', 'town', 'near', 'view', 'point', 'viewpoint', 'chowk', 'bazar', 'bazaar', 'gate',
+  'mahal', 'fort', 'palace', 'station', 'circle', 'bridge', 'square', 'plaza', 'center', 'centre'
+]);
+
+function isRelevantCommonsTitle(fileTitle = '', placeName = '') {
+  const cleanTitle = String(fileTitle || '')
+    .replace(/^File:/i, '')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .toLowerCase();
+
+  if (!cleanTitle) return false;
+  if (/\b(logo|icon|flag|map|diagram|coat[_\s]of[_\s]arms|seal|signature|emblem|poster|chart|location[_\s]map|locator|plan|layout)\b/i.test(cleanTitle)) {
+    return false;
+  }
+
+  const tokens = String(placeName || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !IMAGE_STOPWORDS.has(w));
+
+  // If place has distinctive tokens, require at least one in the Wikimedia file title
+  if (tokens.length > 0) {
+    return tokens.some((token) => cleanTitle.includes(token));
+  }
+  return true;
+}
 
 const KNOWN_CITIES = {
   varanasi: { city: 'Varanasi', state: 'Uttar Pradesh', country: 'India', lat: 25.3176, lon: 83.0062 },
@@ -194,18 +226,19 @@ export class GeoapifyService {
       }
     }
 
-    // 3. Wikimedia Commons API file search
+    // 3. Wikimedia Commons API file search (filtered strictly by filename relevance)
     if (!resolvedUrl) {
       try {
         const searchTerm = city && !cleanName.toLowerCase().includes(city.toLowerCase())
           ? `${cleanName} ${city}`
           : cleanName;
-        const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json&origin=*`;
+        const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json&origin=*`;
         const res = await this.fetchWithTimeout(url, { headers: { 'User-Agent': 'TripNest-AI/1.0' } }, 3000);
         if (res.ok) {
           const data = await res.json();
           const pages = Object.values(data?.query?.pages || {});
           for (const page of pages) {
+            if (!isRelevantCommonsTitle(page?.title, cleanName)) continue;
             const info = page?.imageinfo?.[0];
             const mime = info?.mime || '';
             const candidate = info?.thumburl || info?.url;
@@ -537,61 +570,64 @@ export class GeoapifyService {
   }
 
   /**
-   * Build fallback destinations from local catalog when Geoapify API key is not configured
+   * Build fallback destinations ONLY for unit test mode or unconfigured dev environments, strictly within radius
    */
-  async getFallbackDestinations(lat, lon, cityFilter = null, limit = DEFAULT_LIMIT) {
+  async getFallbackDestinations(lat, lon, cityFilter = null, limit = DEFAULT_LIMIT, radiusKm = DEFAULT_RADIUS_METERS / 1000) {
     const allowedCategories = ['Attractions', 'Activities', 'Temples'];
     let candidates = DEMO_PLACES.filter((p) => allowedCategories.includes(p.category));
 
     if (cityFilter) {
       const q = cityFilter.toLowerCase();
-      const cityMatched = candidates.filter(
+      candidates = candidates.filter(
         (p) =>
           p.city?.toLowerCase().includes(q) ||
           p.address?.toLowerCase().includes(q) ||
           p.name?.toLowerCase().includes(q)
       );
-      if (cityMatched.length > 0) {
-        candidates = cityMatched;
-      }
     }
 
-    const mapped = candidates.map((p) => {
-      const distanceKm = lat !== null && lon !== null ? calculateDistanceKm(lat, lon, p.lat, p.lng) : null;
-      const addrParts = String(p.address || '').split(',').map((s) => s.trim());
-      const state = addrParts.length >= 2 ? addrParts[addrParts.length - 1].replace(/\d+/g, '').trim() : '';
+    const mapped = candidates
+      .map((p) => {
+        const distanceKm = lat !== null && lon !== null ? calculateDistanceKm(lat, lon, p.lat, p.lng) : null;
+        if (distanceKm !== null && radiusKm && distanceKm > radiusKm) {
+          return null;
+        }
+        const addrParts = String(p.address || '').split(',').map((s) => s.trim());
+        const state = addrParts.length >= 2 ? addrParts[addrParts.length - 1].replace(/\d+/g, '').trim() : '';
 
-      return {
-        id: p.id,
-        name: p.name,
-        city: p.city || '',
-        state,
-        country: 'India',
-        address: p.address,
-        lat: p.lat,
-        lng: p.lng,
-        lon: p.lng,
-        category: p.category === 'Temples' ? 'Sacred Site' : p.category === 'Activities' ? 'Nature & Adventure' : 'Attraction',
-        categories: [p.category],
-        distanceKm,
-        rating: typeof p.rating === 'number' ? p.rating : null,
-        description: String(p.description || '').replace(/^\[Demo Data\]\s*/i, ''),
-        imageUrl: null,
-        wikiHints: { wikipedia: `en:${p.name}` },
-        relevanceScore: distanceKm !== null ? 50 - Math.min(distanceKm * 0.05, 45) : 10,
-        source: 'fallback'
-      };
-    });
+        return {
+          id: p.id,
+          name: p.name,
+          city: p.city || '',
+          state,
+          country: 'India',
+          address: p.address,
+          lat: p.lat,
+          lng: p.lng,
+          lon: p.lng,
+          category: p.category === 'Temples' ? 'Sacred Site' : p.category === 'Activities' ? 'Nature & Adventure' : 'Attraction',
+          categories: [p.category],
+          distanceKm,
+          rating: null,
+          description: String(p.description || '').replace(/^\[Demo Data\]\s*/i, ''),
+          imageUrl: null,
+          wikiHints: { wikipedia: `en:${p.name}` },
+          relevanceScore: distanceKm !== null ? 50 - Math.min(distanceKm * 0.05, 45) : 10,
+          source: 'fallback'
+        };
+      })
+      .filter(Boolean);
 
     const unique = this.deduplicateAndSort(mapped, limit);
     return this.enrichImages(unique);
   }
 
   /**
-   * Retrieve nearby tourist destinations using Geoapify Places API
+   * Retrieve nearby tourist destinations using Geoapify Places API (strictly within requested radius)
    */
-  async getNearbyDestinations({ lat, lon, radius = MAX_RADIUS_METERS, limit = DEFAULT_LIMIT, refresh = false }) {
-    const clampedRadius = Math.min(Math.max(1000, Number(radius) || MAX_RADIUS_METERS), MAX_RADIUS_METERS);
+  async getNearbyDestinations({ lat, lon, radius = DEFAULT_RADIUS_METERS, limit = DEFAULT_LIMIT, refresh = false }) {
+    const clampedRadius = Math.min(Math.max(1000, Number(radius) || DEFAULT_RADIUS_METERS), MAX_RADIUS_METERS);
+    const radiusKm = clampedRadius / 1000;
     const clampedLimit = Math.min(Math.max(1, Number(limit) || DEFAULT_LIMIT), 20);
     const cacheKey = `nearby:${lat.toFixed(3)},${lon.toFixed(3)}:${clampedRadius}:${clampedLimit}`;
 
@@ -604,20 +640,24 @@ export class GeoapifyService {
 
     const locationInfo = await this.reverseGeocode(lat, lon);
 
-    if (!this.isConfigured() || config.nodeEnv === 'test') {
-      const destinations = await this.getFallbackDestinations(lat, lon, null, clampedLimit);
+    if (config.nodeEnv === 'test') {
+      const destinations = await this.getFallbackDestinations(lat, lon, null, clampedLimit, radiusKm);
       const payload = {
         destinations,
         location: locationInfo,
         total: destinations.length,
         radiusMeters: clampedRadius,
-        source: 'fallback',
+        source: 'test',
         isConfigured: false,
         attribution: null,
         cached: false
       };
       this.setCached(this.placesCache, cacheKey, payload);
       return payload;
+    }
+
+    if (!this.isConfigured()) {
+      throw new AppError('Geoapify API key is not configured on the server.', 503);
     }
 
     const params = new URLSearchParams({
@@ -652,26 +692,20 @@ export class GeoapifyService {
     const features = Array.isArray(data?.features) ? data.features : [];
     const normalized = features
       .map((f) => this.normalizeGeoapifyFeature(f, lat, lon, locationInfo.city, locationInfo.state))
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter((d) => d.distanceKm !== null && d.distanceKm <= radiusKm);
 
     const unique = this.deduplicateAndSort(normalized, clampedLimit);
-    let destinations = await this.enrichImages(unique);
-    let source = 'geoapify';
-
-    // Graceful fallback if Geoapify returns zero attractions around a remote coordinate
-    if (destinations.length === 0) {
-      destinations = await this.getFallbackDestinations(lat, lon, null, clampedLimit);
-      source = 'fallback';
-    }
+    const destinations = await this.enrichImages(unique);
 
     const payload = {
       destinations,
       location: locationInfo,
       total: destinations.length,
       radiusMeters: clampedRadius,
-      source,
+      source: 'geoapify',
       isConfigured: true,
-      attribution: source === 'geoapify' ? 'Powered by Geoapify • © OpenStreetMap contributors' : null,
+      attribution: 'Powered by Geoapify • © OpenStreetMap contributors',
       cached: false
     };
 
@@ -680,16 +714,17 @@ export class GeoapifyService {
   }
 
   /**
-   * Search tourist destinations by manual city name
+   * Search tourist destinations by manual city name (respects selected radius)
    */
-  async searchDestinationsByCity({ city, limit = DEFAULT_LIMIT, refresh = false }) {
+  async searchDestinationsByCity({ city, radius = DEFAULT_RADIUS_METERS, limit = DEFAULT_LIMIT, refresh = false }) {
     const cleanCity = String(city || '').trim();
     if (!cleanCity) {
       throw new AppError('Please enter a city name to search destinations.', 400);
     }
 
+    const clampedRadius = Math.min(Math.max(1000, Number(radius) || DEFAULT_RADIUS_METERS), MAX_RADIUS_METERS);
     const clampedLimit = Math.min(Math.max(1, Number(limit) || DEFAULT_LIMIT), 20);
-    const cacheKey = `search:${cleanCity.toLowerCase()}:${clampedLimit}`;
+    const cacheKey = `search:${cleanCity.toLowerCase()}:${clampedRadius}:${clampedLimit}`;
 
     if (!refresh) {
       const cached = this.getCached(this.placesCache, cacheKey, PLACES_CACHE_TTL_MS);
@@ -704,21 +739,22 @@ export class GeoapifyService {
         destinations: [],
         location: { city: cleanCity, state: '', country: '', label: cleanCity },
         total: 0,
-        source: this.isConfigured() ? 'geoapify' : 'fallback',
+        radiusMeters: clampedRadius,
+        source: 'geoapify',
         isConfigured: this.isConfigured(),
         attribution: this.isConfigured() ? 'Powered by Geoapify • © OpenStreetMap contributors' : null,
         cached: false
       };
     }
 
-    if (!this.isConfigured() || config.nodeEnv === 'test') {
-      const destinations = await this.getFallbackDestinations(geoLoc.lat, geoLoc.lon, cleanCity, clampedLimit);
+    if (config.nodeEnv === 'test') {
+      const destinations = await this.getFallbackDestinations(geoLoc.lat, geoLoc.lon, cleanCity, clampedLimit, clampedRadius / 1000);
       const payload = {
         destinations,
         location: geoLoc,
         total: destinations.length,
-        radiusMeters: MAX_RADIUS_METERS,
-        source: 'fallback',
+        radiusMeters: clampedRadius,
+        source: 'test',
         isConfigured: false,
         attribution: null,
         cached: false
@@ -730,7 +766,7 @@ export class GeoapifyService {
     const nearbyResult = await this.getNearbyDestinations({
       lat: geoLoc.lat,
       lon: geoLoc.lon,
-      radius: MAX_RADIUS_METERS,
+      radius: clampedRadius,
       limit: clampedLimit,
       refresh
     });

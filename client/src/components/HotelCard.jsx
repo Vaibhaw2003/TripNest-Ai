@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import Badge from './ui/Badge';
 import Button from './ui/Button';
-import { getPlaceImageUrl } from '../services/imageService';
 
 // Validate URL helper
 function isValidExternalUrl(url) {
@@ -114,20 +113,21 @@ export default function HotelCard({
     >
       {/* Hotel Image Area */}
       <div className="relative md:w-72 lg:w-80 h-56 md:h-auto shrink-0 bg-gradient-to-tr from-[#1e3a5f] to-[#0ea5e9] overflow-hidden">
-        {!imageError ? (
+        {imageUrl && !imageError ? (
           <img
-            src={imageUrl || getPlaceImageUrl(name, propertyType, address)}
+            src={imageUrl}
             alt={name}
             onError={() => setImageError(true)}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             loading="lazy"
           />
         ) : (
-          <img
-            src={getPlaceImageUrl(propertyType || 'hotel')}
-            alt={name}
-            className="w-full h-full object-cover"
-          />
+          <div className="w-full h-full flex flex-col items-center justify-center text-white/85 px-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center mb-2 border border-white/20">
+              <Building className="w-6 h-6 text-sky-100" />
+            </div>
+            <span className="text-xs font-semibold text-sky-100">{propertyType}</span>
+          </div>
         )}
 
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/20 pointer-events-none md:hidden" />
@@ -257,7 +257,7 @@ export default function HotelCard({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5">
-            <Link to={`/hotels/${id}`}>
+            <Link to={`/places/${id}`} state={{ placeData: hotel }}>
               <Button variant="secondary" size="md">
                 View Details
               </Button>

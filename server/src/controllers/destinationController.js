@@ -20,7 +20,7 @@ export const getNearbyDestinations = async (req, res, next) => {
       return next(new AppError('Invalid longitude. Must be a number between -180 and 180.', 400));
     }
 
-    const radius = req.query.radius ? Number(req.query.radius) : 50000;
+    const radius = req.query.radius ? Number(req.query.radius) : 25000;
     const limit = req.query.limit ? Number(req.query.limit) : 16;
     const refresh = req.query.refresh === 'true';
 
@@ -48,11 +48,13 @@ export const searchDestinations = async (req, res, next) => {
       return next(new AppError('City query parameter (?city=...) is required.', 400));
     }
 
+    const radius = req.query.radius ? Number(req.query.radius) : 25000;
     const limit = req.query.limit ? Number(req.query.limit) : 16;
     const refresh = req.query.refresh === 'true';
 
     const result = await geoapifyService.searchDestinationsByCity({
       city,
+      radius,
       limit,
       refresh
     });

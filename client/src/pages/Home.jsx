@@ -77,7 +77,7 @@ const POPULAR_SEARCH_DESTINATIONS = [
 
 export default function Home() {
   const navigate = useNavigate();
-  const { currentLocation, requestLocation, locationError, locationLoading } = useUserLocation();
+  const { currentLocation, requestLocation, locationError, locationLoading, searchRadiusKm, setSearchRadiusKm } = useUserLocation();
 
   // Search Bar State
   const [destination, setDestination] = useState('');
@@ -115,24 +115,29 @@ export default function Home() {
     }
   };
 
-  // Nearby Places State (live Geoapify destinations)
+  // Nearby Places State (live Geoapify attractions using actual GPS coordinates only)
   const [nearbyPlaces, setNearbyPlaces] = useState([]);
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState(null);
 
-  const loadNearbyAttractions = async (lat, lng, refresh = false) => {
+  const hasActualGps = Boolean(currentLocation?.lat && currentLocation?.lng && !currentLocation.isManual);
+
+  const loadNearbyAttractions = async (lat, lng, refresh = false, radiusKm = searchRadiusKm) => {
     setNearbyLoading(true);
     setNearbyError(null);
     try {
       const res = await getNearbyDestinations({
         lat,
         lon: lng,
-        radius: 50000,
-        limit: 4,
+        radius: radiusKm * 1000,
+        limit: 8,
         refresh,
       });
-      const list = res?.data?.destinations || res?.destinations || [];
-      setNearbyPlaces(Array.isArray(list) ? list : []);
+      const rawList = res?.data?.destinations || res?.destinations || [];
+      const strictList = (Array.isArray(rawList) ? rawList : [])
+        .filter((d) => typeof d.distanceKm !== 'number' || d.distanceKm <= radiusKm)
+        .slice(0, 4);
+      setNearbyPlaces(strictList);
     } catch (err) {
       console.error('Failed to load nearby places:', err);
       setNearbyPlaces([]);
@@ -142,12 +147,15 @@ export default function Home() {
     }
   };
 
-  // Fetch nearby attractions whenever location becomes available
+  // Fetch nearby attractions strictly when user's actual GPS coordinates or selected radius changes
   useEffect(() => {
-    if (currentLocation?.lat && currentLocation?.lng) {
-      loadNearbyAttractions(currentLocation.lat, currentLocation.lng);
+    if (hasActualGps) {
+      loadNearbyAttractions(currentLocation.lat, currentLocation.lng, false, searchRadiusKm);
+    } else {
+      setNearbyPlaces([]);
     }
-  }, [currentLocation]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasActualGps, currentLocation?.lat, currentLocation?.lng, searchRadiusKm]);
 
   // Filtered destination suggestions
   const filteredDestSuggestions = POPULAR_SEARCH_DESTINATIONS.filter((d) => {
@@ -168,8 +176,10 @@ export default function Home() {
       params.append('destination', 'Current Location');
       params.append('lat', currentLocation.lat);
       params.append('lng', currentLocation.lng);
+      params.append('radius', String(searchRadiusKm));
     } else if (destination.trim()) {
       params.append('destination', destination.trim());
+      params.append('radius', String(searchRadiusKm));
     } else {
       params.append('destination', 'India');
     }
@@ -478,43 +488,61 @@ export default function Home() {
       {/* Dynamic Geoapify Popular Destinations */}
       <PopularDestinations />
 
-      {/* Nearby Places Section */}
+      {/* Nearby Places Section (actual GPS coordinates + shared search radius, zero hardcoded demo data) */}
       <section className="py-16 bg-gradient-to-b from-white to-slate-100 border-t border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-600 mb-2">
                 <Navigation className="w-4 h-4" />
-                <span>Around You</span>
+                <span>Around Your GPS</span>
               </div>
               <h2 className="text-3xl font-bold text-[#1e3a5f] tracking-tight">
-                Nearby Attractions & Stays
+                Nearby Attractions
               </h2>
               <p className="mt-1 text-slate-600 text-sm">
-                Discover must-visit highlights, dining, and hotels right in your local vicinity.
+                {hasActualGps
+                  ? `Real tourist highlights within ${searchRadiusKm} km of your current GPS coordinates.`
+                  : 'Enable browser GPS to discover real attractions within your selected search radius.'}
               </p>
             </div>
-            {currentLocation && (
-              <button
-                type="button"
-                onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true)}
-                className="mt-3 md:mt-0 text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${nearbyLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh nearby</span>
-              </button>
+            {hasActualGps && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">
+                  {[10, 25, 50, 100].map((km) => (
+                    <button
+                      key={km}
+                      type="button"
+                      onClick={() => setSearchRadiusKm(km)}
+                      className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                        searchRadiusKm === km ? 'bg-[#1e3a5f] text-white' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      {km}km
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true, searchRadiusKm)}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${nearbyLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh nearby</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {!currentLocation ? (
-            /* Prompt to enable location */
+          {!hasActualGps ? (
+            /* Prompt to enable GPS location */
             <div className="bg-white rounded-2xl border-2 border-dashed border-sky-200 p-8 sm:p-12 text-center max-w-xl mx-auto shadow-sm">
               <div className="w-16 h-16 mx-auto rounded-full bg-sky-50 text-[#0ea5e9] flex items-center justify-center mb-4">
                 <MapPin className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-bold text-slate-800">Discover What's Near You</h3>
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Allow location permissions to uncover authentic attractions, viewpoints, parks, and natural highlights around your current position.
+                Allow GPS permissions to uncover real attractions, viewpoints, parks, and natural highlights within {searchRadiusKm} km of your position.
               </p>
               <button
                 type="button"
@@ -545,7 +573,7 @@ export default function Home() {
               <p className="text-sm text-slate-700">{nearbyError}</p>
               <button
                 type="button"
-                onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true)}
+                onClick={() => loadNearbyAttractions(currentLocation.lat, currentLocation.lng, true, searchRadiusKm)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0ea5e9] text-white text-xs font-bold cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -556,13 +584,13 @@ export default function Home() {
             /* Live Nearby Cards */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {nearbyPlaces.map((place) => {
-                const exploreUrl = `/explore?destination=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`;
+                const exploreUrl = `/explore?destination=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}&radius=${searchRadiusKm}`;
                 const distKm = place.distanceKm ?? place.distance;
                 const placeLoc = [place.city, place.state].filter(Boolean).join(', ');
+                const placeId = place.id || place._id;
                 return (
-                  <Link
-                    key={place.id || place._id || place.name}
-                    to={exploreUrl}
+                  <div
+                    key={placeId || place.name}
                     className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-200 border border-slate-100 flex flex-col group"
                   >
                     <div className="h-44 w-full bg-gradient-to-br from-[#1e3a5f] via-[#0284c7] to-[#0ea5e9] relative overflow-hidden">
@@ -616,19 +644,49 @@ export default function Home() {
                         </p>
                       </div>
                       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
-                        <span className="text-[#0ea5e9] group-hover:underline">Explore Attractions &rarr;</span>
+                        {placeId ? (
+                          <Link
+                            to={`/places/${placeId}`}
+                            state={{ placeData: { ...place, lng: place.lng ?? place.lon, distance: distKm } }}
+                            className="text-slate-600 hover:text-[#1e3a5f]"
+                          >
+                            Details
+                          </Link>
+                        ) : <span />}
+                        <Link
+                          to={exploreUrl}
+                          className="text-[#0ea5e9] hover:underline"
+                        >
+                          Explore Nearby &rarr;
+                        </Link>
                       </div>
                     </div>
-                  </Link>
+                  </div>
                 );
               })}
             </div>
           ) : (
-            <div className="text-center py-10 bg-white rounded-2xl border border-slate-200">
-              <p className="text-slate-500 text-sm">No nearby attractions found within 50 km. Try searching on Explore.</p>
-              <Link to="/explore" className="mt-3 inline-block text-xs font-bold text-[#0ea5e9]">
-                Open Explore Map &rarr;
-              </Link>
+            <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 px-4">
+              <p className="text-slate-500 text-sm">
+                No nearby attractions found within {searchRadiusKm} km of your GPS location.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                {searchRadiusKm < 100 && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchRadiusKm(searchRadiusKm < 25 ? 25 : searchRadiusKm < 50 ? 50 : 100)}
+                    className="px-4 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Widen Search to {searchRadiusKm < 25 ? 25 : searchRadiusKm < 50 ? 50 : 100} km
+                  </button>
+                )}
+                <Link
+                  to={`/explore?destination=Current+Location&lat=${currentLocation.lat}&lng=${currentLocation.lng}&radius=${searchRadiusKm}`}
+                  className="text-xs font-bold text-[#0ea5e9] hover:underline"
+                >
+                  Open Explore Map &rarr;
+                </Link>
+              </div>
             </div>
           )}
         </div>

@@ -114,6 +114,14 @@ describe('TripNest AI Backend API Test Suite', () => {
       }
     });
 
+    it('GET /api/v1/places/nearby should never return places outside the requested radius', async () => {
+      // Mid-ocean / rural coordinate far from all catalog places with tight 5km radius
+      const res = await request(app).get('/api/v1/places/nearby?lat=20.0&lng=78.0&radius=5000');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.places).toEqual([]);
+    });
+
     it('GET /api/v1/places/:id should return single place details', async () => {
       const res = await request(app).get('/api/v1/places/demo-hotel-1');
       expect(res.status).toBe(200);
@@ -308,14 +316,22 @@ describe('TripNest AI Backend API Test Suite', () => {
   });
 
   describe('Geoapify Destinations Endpoints', () => {
-    it('GET /api/destinations/nearby should return normalized nearby destinations with distanceKm', async () => {
-      const res = await request(app).get('/api/destinations/nearby?lat=28.9845&lon=77.7064');
+    it('GET /api/destinations/nearby should return normalized nearby destinations within default radius with distanceKm', async () => {
+      const res = await request(app).get('/api/destinations/nearby?lat=28.6139&lon=77.2090&radius=25000');
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.data.destinations)).toBe(true);
       expect(res.body.data.destinations.length).toBeGreaterThan(0);
       expect(res.body.data.location).toBeDefined();
       expect(typeof res.body.data.destinations[0].distanceKm).toBe('number');
+      expect(res.body.data.destinations[0].distanceKm).toBeLessThanOrEqual(25);
+    });
+
+    it('GET /api/destinations/nearby should enforce radius and never return out-of-radius fallback destinations', async () => {
+      const res = await request(app).get('/api/destinations/nearby?lat=28.9845&lon=77.7064&radius=10000');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.destinations).toEqual([]);
     });
 
     it('GET /api/destinations/nearby should return 400 for invalid lat/lon', async () => {

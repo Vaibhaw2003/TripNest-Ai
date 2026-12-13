@@ -8,6 +8,14 @@ export const LocationProvider = ({ children }) => {
   const [locationInfo, setLocationInfo] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [locationLoading, setLocationLoading] = useState(false);
+  const [searchRadiusKm, setSearchRadiusKmState] = useState(25);
+
+  const setSearchRadiusKm = useCallback((radius) => {
+    const num = Number(radius);
+    if (Number.isFinite(num)) {
+      setSearchRadiusKmState(Math.min(100, Math.max(2, num)));
+    }
+  }, []);
 
   const requestLocation = useCallback(() => {
     return new Promise((resolve, reject) => {
@@ -27,6 +35,7 @@ export const LocationProvider = ({ children }) => {
             lat: position.coords.latitude,
             lng: position.coords.longitude,
             accuracy: position.coords.accuracy,
+            isManual: false,
           };
           setCurrentLocation(loc);
           setLocationLoading(false);
@@ -100,6 +109,8 @@ export const LocationProvider = ({ children }) => {
     locationInfo,
     locationError,
     locationLoading,
+    searchRadiusKm,
+    setSearchRadiusKm,
     requestLocation,
     setManualCityLocation,
     setLocationInfo,
