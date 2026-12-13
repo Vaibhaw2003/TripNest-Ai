@@ -8,6 +8,7 @@ export { default as ChatMessage } from './ChatMessage';
 export { default as ChatWindow } from './ChatWindow';
 export { default as ItineraryDay } from './ItineraryDay';
 export { default as BudgetSummary } from './BudgetSummary';
+export { default as PopularDestinations } from './PopularDestinations';
 export { default as Modal } from './ui/Modal';
 export { default as Button } from './ui/Button';
 export { default as Input } from './ui/Input';

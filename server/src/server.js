@@ -15,7 +15,7 @@ const startServer = async () => {
     console.log(`🚀 TripNest AI Server running on port ${config.port}`);
     console.log(`📡 Environment: ${config.nodeEnv}`);
     console.log(`🌐 Client Origin: ${config.clientOrigin}`);
-    console.log(`🤖 AI Provider: ${config.isDemoMode ? 'Rule-Based Demo Generator' : 'OpenAI (' + config.openaiModel + ')'}`);
+    console.log(`🤖 AI Provider: ${config.isDemoMode ? 'Local Fallback Generator' : 'Google Gemini (' + config.geminiModel + ')'}`);
     console.log(`🏥 Health Check: http://localhost:${config.port}/api/v1/health`);
     console.log(`===============================================`);
   });

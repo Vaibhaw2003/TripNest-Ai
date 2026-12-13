@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import { reverseGeocodeCoords } from '../services/api';
 
 const LocationContext = createContext(null);
 
 export const LocationProvider = ({ children }) => {
   const [currentLocation, setCurrentLocation] = useState(null);
+  const [locationInfo, setLocationInfo] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [locationLoading, setLocationLoading] = useState(false);
 
@@ -28,13 +30,26 @@ export const LocationProvider = ({ children }) => {
           };
           setCurrentLocation(loc);
           setLocationLoading(false);
+
+          // Resolve city/region asynchronously without blocking GPS completion
+          reverseGeocodeCoords(loc.lat, loc.lng)
+            .then((res) => {
+              const info = res?.data?.location || res?.location;
+              if (info) {
+                setLocationInfo({ ...info, isManual: false });
+              }
+            })
+            .catch(() => {
+              // Keep coordinates even if reverse geocode fails
+            });
+
           resolve(loc);
         },
         (error) => {
           let message = 'Unable to retrieve your location.';
           switch (error.code) {
             case error.PERMISSION_DENIED:
-              message = 'Location access was denied. Please allow location access in your browser settings.';
+              message = 'Location access was denied. You can search a city manually instead.';
               break;
             case error.POSITION_UNAVAILABLE:
               message = 'Location information is currently unavailable.';
@@ -58,18 +73,36 @@ export const LocationProvider = ({ children }) => {
     });
   }, []);
 
+  const setManualCityLocation = useCallback((info) => {
+    if (!info) return;
+    setLocationError(null);
+    setLocationInfo({
+      city: info.city || '',
+      state: info.state || '',
+      country: info.country || '',
+      label: info.label || [info.city, info.state].filter(Boolean).join(', '),
+      isManual: true,
+    });
+    if (typeof info.lat === 'number' && typeof info.lon === 'number') {
+      setCurrentLocation({ lat: info.lat, lng: info.lon, isManual: true });
+    }
+  }, []);
+
   const clearLocation = useCallback(() => {
     setCurrentLocation(null);
+    setLocationInfo(null);
     setLocationError(null);
     setLocationLoading(false);
   }, []);
 
   const value = {
-    // Exact requested names
     currentLocation,
+    locationInfo,
     locationError,
     locationLoading,
     requestLocation,
+    setManualCityLocation,
+    setLocationInfo,
     clearLocation,
     // Aliases for compatibility
     location: currentLocation,

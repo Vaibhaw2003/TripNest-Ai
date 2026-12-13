@@ -4,7 +4,17 @@ export const chatSchema = z.object({
   message: z.string().trim().min(1, 'Message cannot be empty'),
   conversationId: z.string().optional(),
   sessionId: z.string().optional(),
-  mood: z.string().optional(),
+  mood: z.string().optional().nullable(),
+  model: z.string().trim().min(1).max(64).optional(),
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().min(1)
+      })
+    )
+    .max(30)
+    .optional(),
   context: z
     .object({
       destination: z.string().optional(),
@@ -12,7 +22,9 @@ export const chatSchema = z.object({
       travelers: z.number().optional(),
       interests: z.array(z.string()).optional(),
       mood: z.string().optional(),
-      preferredMood: z.string().optional()
+      preferredMood: z.string().optional(),
+      location: z.string().nullable().optional(),
+      historyCount: z.number().optional()
     })
     .optional()
 });
@@ -26,7 +38,8 @@ export const itineraryGenerationSchema = z.object({
   budget: z.coerce.number().positive().optional().default(30000),
   currency: z.string().optional().default('INR'),
   interests: z.array(z.string()).optional().default(['culture', 'sightseeing', 'food']),
-  pace: z.string().optional().default('moderate')
+  pace: z.string().optional().default('moderate'),
+  transport: z.string().optional().default('Mixed')
 });
 
 export const feedbackSchema = z.object({

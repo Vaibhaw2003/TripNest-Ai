@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import config from './config/index.js';
 import apiRouter from './routes/index.js';
+import destinationRoutes from './routes/destinationRoutes.js';
 import { errorHandler, AppError } from './middleware/errorHandler.js';
 
 const app = express();
@@ -74,6 +75,7 @@ app.get('/', (req, res) => {
 });
 
 // API Routes
+app.use('/api/destinations', destinationRoutes);
 app.use('/api/v1', apiRouter);
 
 // 404 Handler for undefined routes

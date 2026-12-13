@@ -140,6 +140,11 @@ export default function TripPlanner() {
             totalBudget: targetBudget,
             pace,
             transport,
+            provider: rawData.provider || 'gemini',
+            model: rawData.model || '',
+            demoMode: Boolean(rawData.demoMode),
+            localTips: Array.isArray(rawData.localTips) ? rawData.localTips : [],
+            packingSuggestions: Array.isArray(rawData.packingSuggestions) ? rawData.packingSuggestions : [],
             budgetBreakdown: rawData.budgetBreakdown,
             days: daysList.map((d, idx) => ({
               dayNumber: d.dayNumber || d.day || idx + 1,
@@ -711,9 +716,25 @@ export default function TripPlanner() {
               {/* Itinerary Header Bar */}
               <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-800">
-                    {itinerary?.title || `Journey to ${destination}`}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-bold text-slate-800">
+                      {itinerary?.title || `Journey to ${destination}`}
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        itinerary?.provider === 'gemini' && !itinerary?.demoMode
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>
+                        {itinerary?.provider === 'gemini' && !itinerary?.demoMode
+                          ? `Gemini AI${itinerary?.model ? ` • ${itinerary.model}` : ''}`
+                          : 'Demo Fallback'}
+                      </span>
+                    </span>
+                  </div>
                   <p className="text-xs text-slate-500 mt-1 flex items-center gap-3">
                     <span>
                       {formatDate(startDate)} &mdash; {formatDate(endDate)}
@@ -819,6 +840,39 @@ export default function TripPlanner() {
                   </div>
                 </div>
               ))}
+
+              {/* AI Local Tips & Packing Suggestions */}
+              {((itinerary?.localTips?.length > 0) || (itinerary?.packingSuggestions?.length > 0)) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {itinerary?.localTips?.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5">
+                      <h3 className="text-sm font-bold text-[#1e3a5f] flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#0ea5e9]" />
+                        <span>Local Travel Tips</span>
+                      </h3>
+                      <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                        {itinerary.localTips.map((tip, idx) => (
+                          <li key={idx}>{tip}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {itinerary?.packingSuggestions?.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5">
+                      <h3 className="text-sm font-bold text-[#1e3a5f] flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4 text-emerald-500" />
+                        <span>Packing Suggestions</span>
+                      </h3>
+                      <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                        {itinerary.packingSuggestions.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Budget Summary & Actions Sidebar (4 cols) */}

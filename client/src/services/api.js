@@ -60,10 +60,40 @@ export const getPlaceById = async (id) => {
   return response.data;
 };
 
+// Dynamic Geoapify Destinations APIs
+export const getNearbyDestinations = async ({ lat, lon, radius = 50000, limit = 16, refresh = false }) => {
+  const response = await api.get('/destinations/nearby', {
+    params: { lat, lon, radius, limit, ...(refresh ? { refresh: 'true' } : {}) },
+  });
+  return response.data;
+};
+
+export const searchDestinationsByCity = async ({ city, limit = 16, refresh = false }) => {
+  const response = await api.get('/destinations/search', {
+    params: { city, limit, ...(refresh ? { refresh: 'true' } : {}) },
+  });
+  return response.data;
+};
+
+export const reverseGeocodeCoords = async (lat, lon) => {
+  const response = await api.get('/destinations/reverse', {
+    params: { lat, lon },
+  });
+  return response.data;
+};
+
 // AI APIs
-export const chatWithAI = async (message, context = {}, mood = null) => {
+export const chatWithAI = async (message, context = {}, optionsOrMood = null) => {
   const payload = { message, context };
-  if (mood) payload.mood = mood;
+  if (typeof optionsOrMood === 'string') {
+    payload.mood = optionsOrMood;
+  } else if (optionsOrMood && typeof optionsOrMood === 'object') {
+    const { mood, conversationId, messages, model } = optionsOrMood;
+    if (mood) payload.mood = mood;
+    if (conversationId) payload.conversationId = conversationId;
+    if (Array.isArray(messages) && messages.length > 0) payload.messages = messages;
+    if (model) payload.model = model;
+  }
   const response = await api.post('/ai/chat', payload);
   return response.data;
 };

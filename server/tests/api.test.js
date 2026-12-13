@@ -292,4 +292,37 @@ describe('TripNest AI Backend API Test Suite', () => {
       expect(Array.isArray(res.body.errors)).toBe(true);
     });
   });
+
+  describe('Geoapify Destinations Endpoints', () => {
+    it('GET /api/destinations/nearby should return normalized nearby destinations with distanceKm', async () => {
+      const res = await request(app).get('/api/destinations/nearby?lat=28.9845&lon=77.7064');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data.destinations)).toBe(true);
+      expect(res.body.data.destinations.length).toBeGreaterThan(0);
+      expect(res.body.data.location).toBeDefined();
+      expect(typeof res.body.data.destinations[0].distanceKm).toBe('number');
+    });
+
+    it('GET /api/destinations/nearby should return 400 for invalid lat/lon', async () => {
+      const res = await request(app).get('/api/destinations/nearby?lat=999&lon=77.7064');
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('GET /api/destinations/search should find destinations by city', async () => {
+      const res = await request(app).get('/api/destinations/search?city=Varanasi');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data.destinations)).toBe(true);
+      expect(res.body.data.destinations.length).toBeGreaterThan(0);
+      expect(res.body.data.location.city).toBe('Varanasi');
+    });
+
+    it('GET /api/destinations/search should return 400 when city is missing', async () => {
+      const res = await request(app).get('/api/destinations/search?city=');
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+  });
 });

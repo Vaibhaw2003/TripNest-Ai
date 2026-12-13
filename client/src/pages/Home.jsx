@@ -25,81 +25,7 @@ import { useLocation as useUserLocation } from '../context/LocationContext';
 import { getNearbyPlaces } from '../services/api';
 import { formatDistance, formatCurrency } from '../utils/formatters';
 import { getPlaceImageUrl } from '../services/imageService';
-
-const POPULAR_DESTINATIONS = [
-  {
-    name: 'Jaipur',
-    state: 'Rajasthan',
-    gradient: 'from-amber-600 via-rose-600 to-pink-700',
-    imageUrl: 'https://images.unsplash.com/photo-1599661046289-e31897846e41?auto=format&fit=crop&w=800&q=80',
-    description: 'The Pink City famous for majestic palaces, historic forts, and colorful bazaars.',
-    tag: 'Heritage & Culture',
-    rating: 4.8,
-  },
-  {
-    name: 'Varanasi',
-    state: 'Uttar Pradesh',
-    gradient: 'from-orange-600 via-amber-700 to-yellow-800',
-    imageUrl: 'https://images.unsplash.com/photo-1561361513-2d000a50f0dc?auto=format&fit=crop&w=800&q=80',
-    description: 'Ancient spiritual capital on the sacred Ganges with timeless ghats and evening aarti.',
-    tag: 'Spiritual',
-    rating: 4.9,
-  },
-  {
-    name: 'Goa',
-    state: 'Goa',
-    gradient: 'from-teal-500 via-emerald-600 to-cyan-700',
-    imageUrl: 'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=800&q=80',
-    description: 'Sun-drenched golden beaches, Portuguese heritage churches, and vibrant coastal dining.',
-    tag: 'Beaches & Leisure',
-    rating: 4.7,
-  },
-  {
-    name: 'Kerala',
-    state: 'Kerala',
-    gradient: 'from-emerald-600 via-green-700 to-teal-800',
-    imageUrl: 'https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?auto=format&fit=crop&w=800&q=80',
-    description: "God's Own Country, famed for serene backwaters, tea gardens, and authentic Ayurveda.",
-    tag: 'Nature & Backwaters',
-    rating: 4.9,
-  },
-  {
-    name: 'Rishikesh',
-    state: 'Uttarakhand',
-    gradient: 'from-cyan-600 via-blue-700 to-indigo-800',
-    imageUrl: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=800&q=80',
-    description: 'Yoga capital of the world offering Himalayan serenity, meditation, and white-water rafting.',
-    tag: 'Adventure & Yoga',
-    rating: 4.8,
-  },
-  {
-    name: 'Udaipur',
-    state: 'Rajasthan',
-    gradient: 'from-purple-600 via-indigo-600 to-blue-700',
-    imageUrl: 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&w=800&q=80',
-    description: 'City of Lakes renowned for tranquil waters, romantic island palaces, and Rajput splendor.',
-    tag: 'Romance & Palaces',
-    rating: 4.9,
-  },
-  {
-    name: 'Manali',
-    state: 'Himachal Pradesh',
-    gradient: 'from-sky-600 via-blue-800 to-slate-900',
-    imageUrl: 'https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=800&q=80',
-    description: 'Himalayan wonderland with snow-clad peaks, pine forests, and high-altitude mountain passes.',
-    tag: 'Snow & Adventure',
-    rating: 4.7,
-  },
-  {
-    name: 'Darjeeling',
-    state: 'West Bengal',
-    gradient: 'from-teal-600 via-emerald-700 to-sky-900',
-    imageUrl: 'https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=800&q=80',
-    description: 'Queen of the Hills with emerald tea plantations, toy train rides, and Kanchenjunga vistas.',
-    tag: 'Hill Station & Tea',
-    rating: 4.8,
-  },
-];
+import PopularDestinations from '../components/PopularDestinations';
 
 const HOW_IT_WORKS = [
   {
@@ -622,82 +548,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Popular Destinations Grid */}
-      <section className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0ea5e9] mb-2">
-              <Compass className="w-4 h-4" />
-              <span>Incredible India</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-bold text-[#1e3a5f] tracking-tight">
-              Popular Destinations
-            </h2>
-            <p className="mt-2 text-slate-600 text-sm sm:text-base max-w-xl">
-              Hand-picked gems blending royal heritage, sunlit coastlines, spiritual riverfronts, and misty mountain summits.
-            </p>
-          </div>
-          <Link
-            to="/explore"
-            className="mt-4 md:mt-0 inline-flex items-center gap-2 text-sm font-semibold text-[#0ea5e9] hover:text-[#1e3a5f] transition group"
-          >
-            <span>View all destinations</span>
-            <ArrowRight className="w-4 h-4 transform group-hover:translate-x-1 transition" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {POPULAR_DESTINATIONS.map((dest) => (
-            <Link
-              key={dest.name}
-              to={`/explore?destination=${encodeURIComponent(dest.name)}`}
-              className="group relative bg-white rounded-2xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 flex flex-col border border-slate-100"
-            >
-              {/* Card Header with Real Photography */}
-              <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
-                <img
-                  src={dest.imageUrl || getPlaceImageUrl(dest.name)}
-                  alt={dest.name}
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/30 pointer-events-none" />
-
-                <div className="absolute inset-0 p-4 flex flex-col justify-between pointer-events-none">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md text-white text-xs font-semibold tracking-wide border border-white/20">
-                      {dest.tag}
-                    </span>
-                    <div className="flex items-center gap-1 bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-lg text-white text-xs font-bold border border-white/10">
-                      <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-                      <span>{dest.rating}</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="text-2xl font-bold text-white tracking-tight drop-shadow-sm group-hover:text-amber-200 transition">
-                      {dest.name}
-                    </h3>
-                    <p className="text-xs text-white/85 font-medium">{dest.state}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Card Body */}
-              <div className="p-5 flex-1 flex flex-col justify-between">
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-3">
-                  {dest.description}
-                </p>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#0ea5e9] group-hover:text-[#1e3a5f] transition">
-                  <span>Explore attractions</span>
-                  <ChevronRight className="w-4 h-4 transform group-hover:translate-x-1 transition" />
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
+      {/* Dynamic Geoapify Popular Destinations */}
+      <PopularDestinations />
 
       {/* Nearby Places Section */}
       <section className="py-16 bg-gradient-to-b from-white to-slate-100 border-t border-slate-200">

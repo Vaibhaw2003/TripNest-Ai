@@ -17,6 +17,7 @@ import {
   ChatWindow,
   ItineraryDay,
   BudgetSummary,
+  PopularDestinations,
 } from '../components';
 
 // Helper to wrap router links
@@ -242,5 +243,12 @@ describe('ItineraryDay & BudgetSummary', () => {
     expect(screen.getByText(/Total Budget/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Accommodation/i)[0]).toBeInTheDocument();
     expect(screen.getAllByText(/Food & Dining/i)[0]).toBeInTheDocument();
+  });
+
+  it('renders PopularDestinations with location and change location controls', () => {
+    renderWithProviders(<PopularDestinations />);
+    expect(screen.getByText('Popular Destinations')).toBeInTheDocument();
+    expect(screen.getByText('Use My Location')).toBeInTheDocument();
+    expect(screen.getByText('Change Location')).toBeInTheDocument();
   });
 });

@@ -6,7 +6,7 @@ import { isDatabaseConnected } from '../config/db.js';
 
 export const chat = async (req, res, next) => {
   try {
-    const { message, conversationId, sessionId, mood, context = {} } = req.body;
+    const { message, conversationId, sessionId, mood, model, messages: clientHistory, context = {} } = req.body;
     const userId = req.user ? (req.user._id || req.user.id) : null;
 
     let history = [];
@@ -26,9 +26,17 @@ export const chat = async (req, res, next) => {
       }
     }
 
+    // Fallback to client-supplied conversation history when DB history is unavailable
+    if (history.length === 0 && Array.isArray(clientHistory) && clientHistory.length > 0) {
+      history = clientHistory.map((m) => ({
+        role: m.role,
+        content: m.content
+      }));
+    }
+
     const mergedContext = { ...context, ...(mood ? { mood } : {}) };
     const messagesToSend = [...history, { role: 'user', content: message }];
-    const aiResponse = await aiService.chat(messagesToSend, mergedContext);
+    const aiResponse = await aiService.chat(messagesToSend, mergedContext, { model });
 
     let activeConversationId = conversationId || `conv-${Date.now()}`;
 
@@ -60,7 +68,9 @@ export const chat = async (req, res, next) => {
       data: {
         reply: aiResponse.content,
         provider: aiResponse.provider,
+        model: aiResponse.model,
         demoMode: aiResponse.demoMode,
+        aiError: aiResponse.aiError || null,
         conversationId: activeConversationId,
         detectedMood: aiResponse.detectedMood,
         adaptivePersona: aiResponse.adaptivePersona,
